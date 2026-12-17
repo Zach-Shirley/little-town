@@ -512,7 +512,7 @@ function updateHud(force) {
   const st = sim.st, t = sim.tot;
   $('town-name').textContent = st.name; $('town-rank').textContent = MILESTONES[st.milestone].name;
   $('money').textContent = money(st.money); $('s-money').classList.toggle('neg', st.money < 0);
-  const md = $('money-d'); if (st.last) { md.textContent = (st.last.net >= 0 ? '+' : '') + money(st.last.net); md.className = st.last.net >= 0 ? 'up' : 'down'; }
+  const md = $('money-d'); if (!st.last) md.textContent = ''; else { md.textContent = (st.last.net >= 0 ? '+' : '') + money(st.last.net); md.className = st.last.net >= 0 ? 'up' : 'down'; }
   $('pop').textContent = fmt(t.pop);
   const hap = Math.round(st.hap); $('hap').textContent = hap; $('hap-ico').textContent = hap >= 75 ? '😄' : hap >= 55 ? '🙂' : hap >= 40 ? '😐' : hap >= 25 ? '🙁' : '😠';
   $('date').textContent = dateStr(st.day);
@@ -529,6 +529,8 @@ function updateHud(force) {
   // alerts
   const u = sim.util, al = [];
   if (st.fires.length) al.push(`<button data-act="fire">🔥 ${st.fires.length} on fire · 🚒 Send crews ${money(sim.crewCost())}</button>`);
+  const noRoad = st.blds.filter((b, n) => sim.bAcc[n] < 0).length;
+  if (noRoad) al.push(`🚧 ${noRoad} building${noRoad > 1 ? 's' : ''} not touching a road: ${noRoad > 1 ? 'they do' : 'it does'} nothing`);
   const brk = sim.broken(); if (brk.length) al.push(`<button data-act="fix">🔧 ${brk.length} damaged · Repair ${money(brk.reduce((a, b) => a + sim.repairCost(b), 0))}</button>`);
   if (u.outP > 0) al.push(`⚡ ${u.outP} building${u.outP > 1 ? 's' : ''} without power`);
   if (u.outW > 0) al.push(`💧 ${u.outW} building${u.outW > 1 ? 's' : ''} without water`);
@@ -536,7 +538,10 @@ function updateHud(force) {
   if ((sim.jams || 0) >= 3) al.push(`🚗 ${sim.jams} road tiles jammed. Upgrade to 🚦 Avenues.`);
   if (t.pop > 200 && sim.unemp > 0.15) al.push(`💼 ${Math.round(sim.unemp * 100)}% unemployed. Zone shops or workshops.`);
   const hints = [];
-  if (!al.length && u.smallOut >= 6 && (st.tutorial || st.day > 90)) hints.push(`🏠 ${u.smallOut} small buildings need ⚡ and 💧 to grow`);
+  if (!al.length && u.smallOut >= 6 && (st.tutorial || st.day > 90)) {
+    const lackP = u.pS < u.pD + 1, lackW = u.wS < u.wD + 1;
+    hints.push(`🏠 ${u.smallOut} small buildings need ${lackP && !lackW ? '⚡ power' : lackW && !lackP ? '💧 water' : '⚡ and 💧'} to grow${!lackP && !lackW ? ' (connect them by road)' : ''}`);
+  }
   if (!al.length) {
     const emptyLots = z => sim.zoneList.some(i => sim.zone[i] === z && sim.lvl[i] === 0 && sim.acc[i] >= 0 && !sim.burn[i]);
     const names = [['r', Z.R, '🏠 Homes'], ['c', Z.C, '🏪 Shops'], ['i', Z.I, '🏭 Workshops']];

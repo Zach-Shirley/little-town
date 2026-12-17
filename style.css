@@ -28,7 +28,7 @@ canvas#map { position: fixed; inset: 0; width: 100%; height: 100%; display: bloc
 
 /* hud */
 #hud { position: fixed; left: 8px; top: calc(var(--toph, 56px) + 16px + var(--safe-t)); display: flex; gap: 6px; z-index: 9; align-items: stretch; }
-#rci { display: flex; gap: 5px; padding: 6px 8px 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+#rci { pointer-events: none; display: flex; gap: 5px; padding: 6px 8px 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 #rci .bar { width: 12px; height: 46px; position: relative; display: flex; flex-direction: column; align-items: center; }
 #rci .bar::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 40px; background: rgba(255,255,255,.07); border-radius: 4px; }
 #rci .bar::after { content: ""; position: absolute; left: -2px; right: -2px; top: 20px; height: 1px; background: rgba(255,255,255,.35); }

@@ -798,7 +798,7 @@ export class Sim {
       case 'storm': this.addEffect('storm', 4); this.log('⛈️ A storm is rolling through! Buildings may be damaged and wind turbines run at half power. Fire stations help crews respond.', 'bad'); break;
       case 'festival': {
         const cost = Math.round(Math.max(500, pop * 1.2) / 50) * 50;
-        st.pending = { type: 'festival', cost, title: 'Festival request', text: `The townsfolk want a summer festival. It costs $${cost.toLocaleString()} and lifts happiness and shop demand for two months.`, yes: `Fund it ($${cost.toLocaleString()})`, no: 'Not this year' };
+        st.pending = { type: 'festival', cost, title: 'Festival request', text: `The townsfolk want a ${['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'harvest', 'harvest', 'harvest', 'winter'][this.date.m]} festival. It costs $${cost.toLocaleString()} and lifts happiness and shop demand for two months.`, yes: `Fund it ($${cost.toLocaleString()})`, no: 'Not this year' };
         this.log('🎪 The townsfolk are asking for a festival.', 'info'); break;
       }
       case 'heat': this.addEffect('heat', 30); this.log('🌡️ Heat wave! Water use is up 40% this month.', 'bad'); break;
