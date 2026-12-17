@@ -1,7 +1,7 @@
 // Little Town simulation. Pure logic, no DOM: the game and the headless mayor both use it.
 import {
   MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, DAYS_PER_MONTH, T, K, Z, ZCAP, LEVEL_REQ, IND_REQ,
-  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, ACHIEVEMENTS, plotPrice, SAVE_VERSION, GAME_ID,
+  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, SCENARIOS, ACHIEVEMENTS, plotPrice, SAVE_VERSION, GAME_ID,
 } from './data.js';
 
 const N = MAP_W * MAP_H;
@@ -70,14 +70,15 @@ function genMap(seed) {
   return { terrain, rng: st };
 }
 
-export function newState(seed, name) {
+export function newState(seed, name, scenId) {
+  const sc = SCENARIOS.find(x => x.id === scenId);
   seed = (seed >>> 0) || 1;
   const m = genMap(seed);
   const plots = new Array(PLOTS_X * PLOTS_Y).fill(0);
   plots[1 * PLOTS_X + 1] = 1; plots[1 * PLOTS_X + 2] = 1;
   return {
     v: SAVE_VERSION, id: GAME_ID, seed, rng: m.rng ^ 0x5bd1e995, name: name || 'Little Town',
-    day: 0, money: 15000, tax: { r: 9, c: 9, i: 9 }, loan: 0,
+    day: 0, money: sc && sc.money ? sc.money : 15000, scen: sc ? { id: sc.id, done: null, at: 0 } : null, tax: { r: 9, c: 9, i: 9 }, loan: 0,
     milestone: 0, plotAllow: 0, plots, hap: 60, imm: 150,
     blds: [], ach: {}, effects: [], pending: null, news: [], hist: [],
     stats: { firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0, crews: 0, repairs: 0, sandbags: 0, lost: 0 },
@@ -119,7 +120,8 @@ export class Sim {
     this.computeDemand();
   }
 
-  static create(seed, name) { return new Sim(newState(seed, name)); }
+  static create(seed, name, scenId) { return new Sim(newState(seed, name, scenId)); }
+  get scen() { return this.st.scen ? SCENARIOS.find(x => x.id === this.st.scen.id) : null; }
   static fromJSON(obj) { return new Sim(migrate(obj)); }
   toJSON() {
     const st = this.st;
@@ -139,7 +141,7 @@ export class Sim {
   plotOf(x, y) { return Math.floor(y / PLOT) * PLOTS_X + Math.floor(x / PLOT); }
   owned(x, y) { return this.inb(x, y) && this.st.plots[this.plotOf(x, y)] === 1; }
   get date() { const d = this.st.day; return { y: Math.floor(d / 360) + 1, m: Math.floor(d / 30) % 12, d: d % 30 + 1 }; }
-  unlocked(type) { return BUILDINGS[type].m <= this.st.milestone; }
+  unlocked(type) { if (type === 'coal' && this.scen && this.scen.noCoal) return false; return BUILDINGS[type].m <= this.st.milestone; }
 
   rebuildBidx() {
     this.bidx.fill(-1);
@@ -149,12 +151,26 @@ export class Sim {
     });
   }
   computeNear() {
+    // big water: river and lake (connected water of 30+ tiles); the small pond does not flood
+    const big = new Uint8Array(N), seen = new Uint8Array(N);
+    for (let s0 = 0; s0 < N; s0++) {
+      if (seen[s0] || this.terrain[s0] !== T.WATER) continue;
+      const comp = [s0]; seen[s0] = 1;
+      for (let h = 0; h < comp.length; h++) {
+        const j = comp[h], x = j % MAP_W, y = (j / MAP_W) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const xx = x + dx, yy = y + dy; if (!this.inb(xx, yy)) continue;
+          const k = yy * MAP_W + xx; if (!seen[k] && this.terrain[k] === T.WATER) { seen[k] = 1; comp.push(k); }
+        }
+      }
+      if (comp.length >= 30) for (const j of comp) big[j] = 1;
+    }
     for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
       let w = 0, f = 0, rs = 0;
       for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
         const xx = x + dx, yy = y + dy; if (!this.inb(xx, yy)) continue;
         const t = this.terrain[this.idx(xx, yy)];
-        if (t === T.WATER) { w = 1; if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2) rs = 1; } else if (t === T.FOREST && Math.abs(dx) + Math.abs(dy) <= 2) f = 1;
+        if (t === T.WATER) { w = 1; if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2 && big[this.idx(xx, yy)]) rs = 1; } else if (t === T.FOREST && Math.abs(dx) + Math.abs(dy) <= 2) f = 1;
       }
       this.waterNear[this.idx(x, y)] = w; this.forestNear[this.idx(x, y)] = f; this.riverside[this.idx(x, y)] = rs;
     }
@@ -611,7 +627,7 @@ export class Sim {
     if (st.flood && st.flood.until <= st.day) { st.flood = null; this.syncFlood(); this.version++; }
     if (st.milestone < 1 || this.offline || st.disasters === false) return;
     const builtCount = this.zoneList.length;
-    const perYear = 1 + builtCount / 160;
+    const perYear = (1 + builtCount / 160) * ((this.scen && this.scen.dis) || 1);
     if (this.rand() < perYear / 360) this.startFire();
     const storm = this.effect('storm');
     if (storm) for (let k = 0; k < 2; k++) this.stormHit();
@@ -749,6 +765,7 @@ export class Sim {
     st.hist.push([st.day, t.pop, Math.round(st.money), Math.round(st.hap)]);
     if (st.hist.length > 1500) st.hist.splice(0, st.hist.length - 1500);
     this.checkAch();
+    this.checkScenario();
     if (!this.offline) this.rollEvent();
   }
 
@@ -756,13 +773,14 @@ export class Sim {
   addEffect(type, days) { this.st.effects.push({ type, until: this.st.day + days }); this.changed(); }
   rollEvent() {
     const st = this.st, pop = this.tot.pop;
-    if (st.day < 300 || st.pending || st.effects.some(e => e.until > st.day && e.type !== 'grumble')) return;
-    if (this.rand() > 0.075) return;
+    const dm = (this.scen && this.scen.dis) || 1;
+    if (st.day < (dm > 1 ? 90 : 300) || st.pending || st.effects.some(e => e.until > st.day && e.type !== 'grumble')) return;
+    if (this.rand() > 0.075 * (dm > 1 ? 2.5 : 1)) return;
     const opts = [];
     const dis = st.disasters !== false;
-    if (pop > 40) opts.push(['storm', dis ? 3 : 1]);
-    if (dis && st.milestone >= 2 && this.riversideBuilt().length >= 8) opts.push(['flood', 2]);
-    if (dis && st.milestone >= 4 && !this.broken().length) opts.push(['quake', 1]);
+    if (pop > 40) opts.push(['storm', dis ? 3 * dm : 1]);
+    if (dis && st.milestone >= (dm > 1 ? 1 : 2) && this.riversideBuilt().length >= 8) opts.push(['flood', 2 * dm]);
+    if (dis && st.milestone >= (dm > 1 ? 2 : 4) && !this.broken().length) opts.push(['quake', dm]);
     if (pop > 100) opts.push(['festival', 3]);
     if (pop > 200) opts.push(['heat', 2]);
     if (pop > 300 && this.tot.rCov.park > 0.3) opts.push(['tourists', 2]);
@@ -820,6 +838,17 @@ export class Sim {
     }
   }
 
+  checkScenario() {
+    const st = this.st, sc = this.scen; if (!sc || st.scen.done) return;
+    if (st.milestone >= sc.goal) {
+      st.scen.done = 'won'; st.scen.at = st.day; this.unlockAch('challenge');
+      this.msgs.push({ text: `🏁 Challenge complete: ${sc.name}!`, kind: 'scen', at: -1 });
+    } else if (st.day >= sc.years * 360) {
+      st.scen.done = 'lost'; st.scen.at = st.day;
+      this.msgs.push({ text: `⏱️ Time is up on ${sc.name}.`, kind: 'scen', at: -1 });
+    }
+  }
+
   // ---------- achievements ----------
   unlockAch(id) {
     if (this.st.ach[id]) return;
@@ -857,6 +886,7 @@ export function migrate(obj) {
   if (!obj || obj.id !== GAME_ID) throw new Error('Not a Little Town save');
   // v1 is the first format; later versions add fields here with defaults.
   obj.stats = Object.assign({ firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0, crews: 0, repairs: 0, sandbags: 0, lost: 0 }, obj.stats || {});
+  if (obj.scen === undefined) obj.scen = null;
   obj.fires = obj.fires || []; if (obj.flood === undefined) obj.flood = null; if (obj.disasters == null) obj.disasters = true;
   obj.effects = obj.effects || []; obj.news = obj.news || []; obj.hist = obj.hist || []; obj.ach = obj.ach || {};
   obj.tax = Object.assign({ r: 9, c: 9, i: 9 }, obj.tax || {});

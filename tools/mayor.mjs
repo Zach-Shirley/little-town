@@ -138,7 +138,7 @@ export class Mayor {
 if (process.env.TUNE) { const t = JSON.parse(process.env.TUNE); for (const [k, v] of Object.entries(t)) for (const [kk, vv] of Object.entries(v)) { if (typeof vv === 'object' && vv) Object.assign(DATA[k][kk], vv); else DATA[k][kk] = vv; } }
 const RESPOND = process.env.RESPOND !== '0';
 export function run(seed = 7, years = 120, quiet = false) {
-  const s = Sim.create(seed);
+  const s = Sim.create(seed, undefined, process.env.SCEN);
   const m = new Mayor(s);
   const rows = [];
   for (let mo = 0; mo < years * 12; mo++) {
@@ -167,5 +167,6 @@ if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || proc
   console.table(r.times);
   console.log(`achievements ${r.ach}/${ACHIEVEMENTS.length}: ${Object.keys(r.s.st.ach).join(', ')}`);
   const ss = r.s.st.stats; console.log(`disasters: fires out ${ss.firesOut}, crews ${ss.crews}, buildings lost to fire ${ss.lost}, repairs ${ss.repairs}, sandbags ${ss.sandbags}, storms ${ss.storms}`);
+  if (r.s.st.scen) console.log(`scenario ${r.s.st.scen.id}: ${r.s.st.scen.done} at year ${(r.s.st.scen.at / 360).toFixed(1)}`);
   console.log(`sim ${years}y in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }

@@ -79,6 +79,14 @@ export function plotPrice(owned) { return Math.round(6000 * Math.pow(1.3, Math.m
 // Disasters: fires burn `burn` days and may spread; crews cost `crew` each; quake repairs cost `repair` of the build price.
 export const DISASTER = { burn: 18, spread: 0.06, maxFires: 20, crew: 150, repair: 0.3 };
 
+// Challenge scenarios: a goal milestone by a deadline, with a twist. Deadlines were checked with tools/mayor.mjs (SCEN=<id>).
+export const SCENARIOS = [
+  { id: 'shoestring', icon: '🪙', name: 'Shoestring', desc: 'Start with only $3,000. Reach Large Town within 7 years.', money: 3000, goal: 3, years: 7 },
+  { id: 'boomtown', icon: '🚀', name: 'Boomtown', desc: 'Investors are watching. Reach Small City within 11 years.', goal: 4, years: 11 },
+  { id: 'green', icon: '🌱', name: 'Green Valley', desc: 'Coal plants are banned here. Reach City within 20 years.', goal: 5, years: 20, noCoal: true },
+  { id: 'stormy', icon: '⛈️', name: 'Stormy Shores', desc: 'Fires, storms and floods come three times as often and start early. Reach Large Town within 5 years.', goal: 3, years: 5, dis: 3 },
+];
+
 export const ACHIEVEMENTS = [
   { id: 'road', name: 'Groundbreaking', desc: 'Build your first road.' },
   { id: 'home', name: 'Welcome Home', desc: 'Your first residents move in.' },
@@ -109,4 +117,5 @@ export const ACHIEVEMENTS = [
   { id: 'crews', name: 'First Responders', desc: 'Send fire crews to 5 fires.' },
   { id: 'sandbag', name: 'High and Dry', desc: 'Sandbag the waterfront before a flood.' },
   { id: 'quake', name: 'Back on Its Feet', desc: 'Repair everything an earthquake broke.' },
+  { id: 'challenge', name: 'Challenger', desc: 'Complete a challenge scenario.' },
 ];
