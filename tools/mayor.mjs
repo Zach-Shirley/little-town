@@ -1,6 +1,7 @@
 // Headless simulated mayor. Plays Little Town by checking in once a month like a steady player,
 // and logs when each milestone lands. Usage: node tools/mayor.mjs [seed] [years] [--quiet]
 import { Sim } from '../src/sim.js';
+import * as DATA from '../src/data.js';
 import { DAY_MS_1X, MAP_W, MAP_H, PLOT, PLOTS_X, K, Z, T, BUILDINGS, MILESTONES, ACHIEVEMENTS, plotPrice } from '../src/data.js';
 
 const SP = 5; // road grid spacing: every lot is within 2 tiles of a road
@@ -47,7 +48,7 @@ export class Mayor {
     const res = s.zoneRect(free.map(([x, y]) => [x, y]), z);
     return res.ok ? res.n : 0;
   }
-  place(type, pref) {
+  place(type, pref, minScore = -1e9) {
     const s = this.s, d = BUILDINGS[type];
     if (!s.unlocked(type) || s.st.money < d.cost + 300) return false;
     let best = null, bs = -1e9;
@@ -62,6 +63,7 @@ export class Mayor {
       }
       if (!road) continue;
       const sc = pref(x, y);
+      if (sc < minScore) continue;
       if (sc > bs) { bs = sc; best = [x, y]; }
     }
     if (!best) return false;
@@ -96,9 +98,9 @@ export class Mayor {
     // zoning on demand
     const free = z => s.zoneList.filter(i => s.zone[i] === z && s.lvl[i] === 0 && s.acc[i] >= 0 && !s.burn[i]).length;
     const dm = s.demand;
-    if (dm.r > 0.15 && free(Z.R) < 12) this.zoneSome(Z.R, 16);
-    if (dm.c > 0.15 && free(Z.C) < 6) this.zoneSome(Z.C, 8);
-    if (dm.i > 0.15 && free(Z.I) < 8) this.zoneSome(Z.I, 12);
+    if (dm.r > 0.02 && free(Z.R) < 12) this.zoneSome(Z.R, 16);
+    if (dm.c > 0.02 && free(Z.C) < 6) this.zoneSome(Z.C, 8);
+    if (dm.i > 0.02 && free(Z.I) < 8) this.zoneSome(Z.I, 12);
     // services where homes lack coverage
     const svc = [['park', 'plaza'], ['school', 'highschool', 'university'], ['clinic', 'hospital'], ['fire', 'firehq'], ['police', 'policehq'], ['bus', 'metro']];
     const covOf = { park: 'park', school: 'edu', clinic: 'health', fire: 'fire', police: 'police', bus: 'transit' };
@@ -108,7 +110,8 @@ export class Mayor {
       const c = this.uncoveredCentroid(cov); if (!c) continue;
       const t = [...group].reverse().find(t => s.unlocked(t) && st.money > BUILDINGS[t].cost * 2.5 + 1000) || (st.money > BUILDINGS[group[0]].cost + 800 ? group[0] : null);
       if (!t) continue;
-      if (this.place(t, (x, y) => -((x - c[0]) ** 2 + (y - c[1]) ** 2))) { s.recalc(); }
+      const rr = BUILDINGS[t].r * 0.6;
+      if (this.place(t, (x, y) => -((x - c[0]) ** 2 + (y - c[1]) ** 2), -rr * rr)) { s.recalc(); }
     }
     // land
     if (st.plotAllow > 0) {
@@ -126,6 +129,8 @@ export class Mayor {
   }
 }
 
+// TUNE='{"GROW":{"every":20},"MILESTONES":{"7":{"pop":20000}}}' patches data objects for experiments
+if (process.env.TUNE) { const t = JSON.parse(process.env.TUNE); for (const [k, v] of Object.entries(t)) for (const [kk, vv] of Object.entries(v)) { if (typeof vv === 'object' && vv) Object.assign(DATA[k][kk], vv); else DATA[k][kk] = vv; } }
 export function run(seed = 7, years = 120, quiet = false) {
   const s = Sim.create(seed);
   const m = new Mayor(s);

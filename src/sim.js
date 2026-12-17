@@ -78,7 +78,7 @@ export function newState(seed, name) {
   return {
     v: SAVE_VERSION, id: GAME_ID, seed, rng: m.rng ^ 0x5bd1e995, name: name || 'Little Town',
     day: 0, money: 15000, tax: { r: 9, c: 9, i: 9 }, loan: 0,
-    milestone: 0, plotAllow: 0, plots, hap: 60,
+    milestone: 0, plotAllow: 0, plots, hap: 60, imm: 150,
     blds: [], ach: {}, effects: [], pending: null, news: [], hist: [],
     stats: { firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0 },
     last: null, tutorial: 0,
@@ -373,20 +373,24 @@ export class Sim {
     const pD = new Float64Array(nc), wD = new Float64Array(nc);
     pow.fill(0); wat.fill(0);
     let totPD = 0, totWD = 0, outP = 0, outW = 0, served = 0;
-    let outWeighted = 0;
+    let outWeighted = 0, smallOut = 0;
+    // outP/outW count buildings that need utilities (level 2+ and services); level 1 homes only want them to grow
     const consume = (i, c, pd, wd, wgt = 1) => {
       served++;
-      let miss = 0;
-      if (c < 0) { outP++; outW++; outWeighted += wgt; return; }
-      totPD += pd; totWD += wd;
-      if (pD[c] + pd <= pS[c] + 1e-9) { pD[c] += pd; pow[i] = 1; } else { outP++; miss = 1; }
-      if (wD[c] + wd <= wS[c] + 1e-9) { wD[c] += wd; wat[i] = 1; } else { outW++; miss = 1; }
-      outWeighted += miss * wgt;
+      let mp = 0, mw = 0;
+      if (c < 0) { mp = mw = 1; } else {
+        totPD += pd; totWD += wd;
+        if (pD[c] + pd <= pS[c] + 1e-9) { pD[c] += pd; pow[i] = 1; } else mp = 1;
+        if (wD[c] + wd <= wS[c] + 1e-9) { wD[c] += wd; wat[i] = 1; } else mw = 1;
+      }
+      if (wgt < 1) { if (mp || mw) smallOut++; } else { outP += mp; outW += mw; }
+      outWeighted += (mp || mw) * wgt;
     };
     // services first so they stay on in a shortage
     st.blds.forEach((b, n) => {
       const d = BUILDINGS[b.t]; if (d.power || d.water) { const s = d.size; for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) { const i = this.idx(b.x + dx, b.y + dy); pow[i] = 1; wat[i] = 1; } return; }
       const i0 = this.idx(b.x, b.y);
+      if (d.cov === 'park') { const s2 = d.size; for (let dy = 0; dy < s2; dy++) for (let dx = 0; dx < s2; dx++) { const i = this.idx(b.x + dx, b.y + dy); pow[i] = 1; wat[i] = 1; } return; }
       consume(i0, bAcc[n], d.size * d.size * 2, d.size * d.size * 1.5);
       const s = d.size; for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) { const i = this.idx(b.x + dx, b.y + dy); pow[i] = pow[i0]; wat[i] = wat[i0]; }
     });
@@ -396,9 +400,9 @@ export class Sim {
       const z = zone[i];
       const pd = z === Z.R ? L : z === Z.C ? L * 1.5 : L * 3;
       const wd = (z === Z.R ? L * 1.2 : z === Z.C ? L : L * 2) * wm;
-      consume(i, acc[i], pd, wd, L === 1 ? 0.3 : 1);
+      consume(i, acc[i], pd, wd, L === 1 ? 0.15 : 1);
     }
-    this.util = { pS: totPS, pD: totPD, wS: totWS, wD: totWD, outP, outW, outWeighted, served, coal, comps: nc };
+    this.util = { pS: totPS, pD: totPD, wS: totWS, wD: totWD, outP, outW, smallOut, outWeighted, served, coal, comps: nc };
 
     // coverage
     for (const c of COV) this.cov[c].fill(0);
@@ -457,7 +461,7 @@ export class Sim {
     const tour = this.effect('tourists') ? 0.3 : 0, inv = this.effect('investor') ? 0.4 : 0, fest = this.effect('festival') ? 0.1 : 0;
     const attract = (GROW.attract0 + GROW.attractM * this.st.milestone) * Math.pow(Math.max(0.2, this.st.hap) / 60, 2);
     this.attract = attract;
-    this.demand.r = clamp(dem(J * 2 + attract, pop, 40) + (this.st.hap - 55) / 300 - taxAdj(tax.r), -1, 1);
+    this.demand.r = clamp(dem(J * 2 + attract, pop, 40) + Math.min(0, this.st.hap - 50) / 200 - taxAdj(tax.r), -1, 1);
     this.demand.c = clamp(dem(pop * 0.2 + 6, jc, 10) + tour + fest + lm.cdem - taxAdj(tax.c), -1, 1);
     this.demand.i = clamp(dem(pop * 0.3 + 10, ji, 10) + inv + lm.idem - taxAdj(tax.i), -1, 1);
     this.unemp = W > 0 ? Math.max(0, (W - J) / W) : 0;
@@ -468,14 +472,19 @@ export class Sim {
     let h = 55;
     const kinds = { park: 'park', edu: 'school', health: 'clinic', fire: 'fire', police: 'police', transit: 'bus' };
     for (const c of COV) {
-      if (!this.unlocked(kinds[c])) continue;
-      const v = (t.rCov[c] - 0.5) * (c === 'transit' ? 8 : 12); parts[c] = v; h += v;
+      const um = BUILDINGS[kinds[c]].m;
+      if (um > st.milestone) continue;
+      // newly unlocked services phase in over a year, and missing coverage hurts half as much as full coverage helps
+      const since = um === 0 ? 1e9 : st.day - ((st.mTimes && st.mTimes[um]) || 0);
+      const ramp = Math.min(1, since / 360);
+      const w = c === 'transit' ? 8 : 12, d = t.rCov[c] - 0.5;
+      const v = d >= 0 ? d * w : d * w * 0.5 * ramp; parts[c] = v; h += v;
     }
     const avgTax = (st.tax.r + st.tax.c + st.tax.i) / 3;
     parts.tax = -(avgTax - 9) * 2.5; h += parts.tax;
     parts.jobs = t.pop > 30 ? -Math.max(0, this.unemp - 0.06) * 60 : 0; h += parts.jobs;
     parts.pollution = -t.resPol * 0.5; h += parts.pollution;
-    const out = u.served > 0 ? u.outWeighted / u.served : 0;
+    const out = u.outWeighted / Math.max(20, u.served);
     parts.utilities = -out * 35; h += parts.utilities;
     const lm = this.landmarks(); parts.landmarks = lm.hap; h += lm.hap;
     let ev = 0;
@@ -551,9 +560,12 @@ export class Sim {
       if (L > 0 && pd > 0 && this.rand() < pd) { this.setLevel(i, L - 1); continue; }
       // growth
       if (d <= 0 || L >= cap) continue;
-      if (L === 0) { if (this.rand() < 0.25 + 0.6 * d) this.setLevel(i, 1); continue; }
+      // homes only fill as fast as newcomers arrive (the monthly pool)
+      const need = z === Z.R ? ZCAP[1][L + 1] - ZCAP[1][L] : 0;
+      if (need && this.st.imm < need) continue;
+      if (L === 0) { if (this.rand() < 0.25 + 0.6 * d) { this.setLevel(i, 1); this.st.imm -= need; } continue; }
       if (!this.pow[i] || !this.wat[i]) continue;
-      if (this.rand() < (0.1 + 0.5 * d) * (0.6 + hap / 125) * GROW.up / L) this.setLevel(i, L + 1);
+      if (this.rand() < (0.1 + 0.5 * d) * (0.6 + hap / 125) * GROW.up / Math.pow(L, GROW.lvlExp)) { this.setLevel(i, L + 1); this.st.imm -= need; }
     }
   }
   hazards() {
@@ -599,8 +611,11 @@ export class Sim {
     this.setLevel(i, this.lvl[i] - 1);
   }
 
+  immRate() { const st = this.st; return (GROW.imm0 + GROW.immM * st.milestone) * clamp(st.hap / 65, 0.3, 1.4) * (this.effect('festival') ? 1.2 : 1); }
   monthly() {
     const st = this.st, t = this.tot;
+    const rate = this.immRate();
+    st.imm = Math.min(st.imm + rate, rate * 3);
     // budget
     const lm = this.landmarks(); const mult = 1 + lm.tax;
     const W = t.pop * 0.5, J = t.jc + t.ji; const fill = J > 0 ? Math.min(1, W / J) : 0;
@@ -728,5 +743,6 @@ export function migrate(obj) {
   obj.effects = obj.effects || []; obj.news = obj.news || []; obj.hist = obj.hist || []; obj.ach = obj.ach || {};
   obj.tax = Object.assign({ r: 9, c: 9, i: 9 }, obj.tax || {});
   if (obj.loan == null) obj.loan = 0;
+  if (obj.imm == null) obj.imm = 150;
   return obj;
 }

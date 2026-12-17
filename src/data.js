@@ -17,13 +17,13 @@ export const ZNAME = ['', 'Homes', 'Shops', 'Workshops'];
 // Residents (R) or jobs (C, I) per development level 0..5
 export const ZCAP = { 1: [0, 4, 12, 28, 60, 110], 2: [0, 3, 8, 18, 36, 70], 3: [0, 6, 14, 28, 50, 80] };
 // Level gates. Homes and shops need land value; workshops need education from level 4.
-export const LEVEL_REQ = [null, { m: 0, lv: 0 }, { m: 1, lv: 22 }, { m: 2, lv: 38 }, { m: 4, lv: 55 }, { m: 6, lv: 70 }];
-export const IND_REQ = [null, { m: 0 }, { m: 1 }, { m: 2 }, { m: 4, edu: true }, { m: 6, edu: true }];
+export const LEVEL_REQ = [null, { m: 0, lv: 0 }, { m: 0, lv: 25 }, { m: 2, lv: 38 }, { m: 4, lv: 55 }, { m: 6, lv: 70 }];
+export const IND_REQ = [null, { m: 0 }, { m: 0 }, { m: 2 }, { m: 4, edu: true }, { m: 6, edu: true }];
 
 export const COST = { road: 10, bridge: 60, zone: 5, clear: 5 };
 export const ROAD_UPKEEP = 0.25; // per tile per month
 export const INC = { r: 6, c: 6, i: 5 }; // $ per resident/job per month per 100% tax
-export const GROW = { every: 14, up: 0.5, attract0: 20, attractM: 45 }; // zone tiles checked every N days; level-up speed
+export const GROW = { every: 14, up: 0.5, attract0: 20, attractM: 45, lvlExp: 1, imm0: 24, immM: 4.2 }; // imm: newcomers per month // zone tiles checked every N days; level-up speed
 
 // Coverage kinds that feed happiness and land value
 export const COV = ['park', 'edu', 'health', 'fire', 'police', 'transit'];

@@ -362,6 +362,8 @@ export class Renderer {
       const i = y * MAP_W + x;
       const k = s.kind[i];
       if (!((k === K.ZONE && s.lvl[i] > 0) || k === K.BLD)) continue;
+      const small = k === K.ZONE && s.lvl[i] === 1;
+      if (small && !(this.overlay === 'power' || this.overlay === 'water') && s.acc[i] >= 0) continue; // level 1 grows without utilities: stay quiet
       let ic = null;
       if (s.acc[i] < 0) ic = '🚧'; else if (!s.pow[i]) ic = '⚡'; else if (!s.wat[i]) ic = '💧';
       if (!ic) continue;
@@ -447,13 +449,14 @@ export class Renderer {
     if (p.tiles) {
       ctx.fillStyle = p.ok ? (p.color || 'rgba(255,255,255,0.35)') : 'rgba(255,70,70,0.4)';
       for (const [x, y] of p.tiles) ctx.fillRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2);
+      if (p.bad) { ctx.fillStyle = 'rgba(255,60,60,0.55)'; for (const [x, y] of p.bad) ctx.fillRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2); }
     }
     if (p.label) {
       const [lx, ly] = p.labelAt;
       const fs = 14 / Math.max(0.6, this.cam.z);
       ctx.font = `700 ${fs}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const w = ctx.measureText(p.label).width + fs;
-      ctx.fillStyle = p.ok ? 'rgba(20,26,36,0.9)' : 'rgba(150,30,30,0.92)';
+      ctx.fillStyle = !p.ok ? 'rgba(150,30,30,0.92)' : p.warn ? 'rgba(170,110,20,0.95)' : 'rgba(20,26,36,0.9)';
       ctx.beginPath(); ctx.roundRect(lx * TILE + TILE / 2 - w / 2, ly * TILE - fs * 1.6, w, fs * 1.5, fs * 0.4); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.fillText(p.label, lx * TILE + TILE / 2, ly * TILE - fs * 0.85);
     }

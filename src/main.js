@@ -214,7 +214,9 @@ function previewFor(a, b) {
     const path = sim.roadPath(a.x, a.y, b.x, b.y).filter(([x, y]) => sim.inb(x, y));
     const c = sim.buildRoads(path, true);
     const tiles = path.filter(([x, y]) => sim.roadCost(x, y) >= 0);
-    return { tiles, ok: c.ok || (c.n === 0 && tiles.length > 0), label: c.n ? money(c.cost) : null, labelAt: [b.x, b.y], color: 'rgba(90,100,115,0.6)' };
+    const bad = path.filter(([x, y]) => sim.roadCost(x, y) < 0);
+    const label = c.n ? money(c.cost) + (bad.length ? ` · ${bad.length} blocked` : '') : (bad.length ? 'Blocked' : null);
+    return { tiles, bad, ok: c.ok || (c.n === 0 && tiles.length > 0), label, labelAt: [b.x, b.y], color: 'rgba(90,100,115,0.6)' };
   }
   if (tool.z) {
     const rect = sim.rectTiles(a.x, a.y, b.x, b.y); const c = sim.zoneRect(rect, tool.z, true);
@@ -230,7 +232,12 @@ function previewFor(a, b) {
     const d = BUILDINGS[tool.type], tiles = [];
     for (let dy = 0; dy < d.size; dy++) for (let dx = 0; dx < d.size; dx++) tiles.push([b.x + dx, b.y + dy]);
     const c = sim.canPlace(tool.type, b.x, b.y);
-    return { tiles, ok: c.ok, label: c.ok ? money(c.cost) : c.msg, labelAt: [b.x, b.y], color: 'rgba(120,230,160,0.5)', radius: d.r, cx: b.x + d.size / 2, cy: b.y + d.size / 2 };
+    let road = false;
+    for (let dy = -1; dy <= d.size && !road; dy++) for (let dx = -1; dx <= d.size; dx++) {
+      if ((dx < 0 || dx >= d.size) && (dy < 0 || dy >= d.size)) continue;
+      const xx = b.x + dx, yy = b.y + dy; if (sim.inb(xx, yy) && sim.kind[sim.idx(xx, yy)] === K.ROAD) { road = true; break; }
+    }
+    return { tiles, ok: c.ok, warn: c.ok && !road, label: c.ok ? money(c.cost) + (road ? '' : ' · needs a road!') : c.msg, labelAt: [b.x, b.y], color: 'rgba(120,230,160,0.5)', radius: d.r, cx: b.x + d.size / 2, cy: b.y + d.size / 2 };
   }
   return null;
 }
@@ -245,7 +252,10 @@ function commit(d) {
   if (tool.id === 'road') { r = sim.buildRoads(sim.roadPath(d.start.x, d.start.y, d.cur.x, d.cur.y).filter(([x, y]) => sim.inb(x, y))); if (r.ok) sfx.road(); }
   else if (tool.z) { r = sim.zoneRect(sim.rectTiles(d.start.x, d.start.y, d.cur.x, d.cur.y), tool.z); if (r.ok) sfx.zone(); }
   else if (tool.id === 'bulldoze') { r = sim.bulldozeTiles(sim.rectTiles(d.start.x, d.start.y, d.cur.x, d.cur.y)); if (r.ok) sfx.bulldoze(); }
-  else if (tool.id === 'bld') { r = sim.placeBuilding(tool.type, d.cur.x, d.cur.y); if (r.ok) { sfx.build(); sim.recalc(); } }
+  else if (tool.id === 'bld') {
+    r = sim.placeBuilding(tool.type, d.cur.x, d.cur.y);
+    if (r.ok) { sfx.build(); sim.recalc(); const n = sim.st.blds.length - 1; if (sim.bAcc[n] < 0) toast(`${BUILDINGS[tool.type].name} needs to touch a road to work.`, 'bad', 3000, 'noroad'); }
+  }
   if (r && !r.ok && r.msg) { toast(r.msg, 'bad', 1800, 'err'); sfx.error(); }
   if (r && r.ok) { R.forceRefresh = true; refreshTutorial(); }
   updateHover();
@@ -367,7 +377,7 @@ function budgetPanel() {
 function goalsPanel() {
   const st = sim.st;
   const unlocksAt = m => BUILDING_ORDER.filter(k => BUILDINGS[k].m === m).map(k => BUILDINGS[k].icon + ' ' + BUILDINGS[k].name);
-  const lvlNote = { 1: 'Level 2 homes and shops', 2: 'Level 3 buildings', 4: 'Level 4 buildings', 6: 'Level 5 buildings' };
+  const lvlNote = { 2: 'Level 3 buildings', 4: 'Level 4 buildings', 6: 'Level 5 buildings' };
   const ms = MILESTONES.map((m, n) => {
     const done = st.milestone >= n, cur = st.milestone + 1 === n;
     const u = unlocksAt(n); if (lvlNote[n]) u.push('⬆️ ' + lvlNote[n]);
@@ -424,7 +434,7 @@ function menuPanel() {
   const st = sim.st;
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-new">🆕 New town</button></div>
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.0.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.1.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-stats').onclick = () => { $('modal').hidden = true; statsPanel(); };
   $('mn-help').onclick = () => { $('modal').hidden = true; helpPanel(); };
@@ -480,8 +490,15 @@ function updateHud(force) {
   if (u.outW > 0) al.push(`💧 ${u.outW} building${u.outW > 1 ? 's' : ''} without water`);
   if (st.money < 0) al.push('💸 You are in debt. Raise taxes or cut costs.');
   if (t.pop > 200 && sim.unemp > 0.15) al.push(`💼 ${Math.round(sim.unemp * 100)}% unemployed. Zone shops or workshops.`);
-  if (st.plotAllow > 0 && st.day % 60 < 30) al.push(`🗺️ ${st.plotAllow} land plot${st.plotAllow > 1 ? 's' : ''} ready to buy`);
-  $('alerts').innerHTML = al.slice(0, 3).map(a => `<div>${a}</div>`).join('');
+  const hints = [];
+  if (!al.length && u.smallOut >= 6 && (st.tutorial || st.day > 90)) hints.push(`🏠 ${u.smallOut} small buildings need ⚡ and 💧 to grow`);
+  if (!al.length) {
+    const emptyLots = z => sim.zoneList.some(i => sim.zone[i] === z && sim.lvl[i] === 0 && sim.acc[i] >= 0 && !sim.burn[i]);
+    const names = [['r', Z.R, '🏠 Homes'], ['c', Z.C, '🏪 Shops'], ['i', Z.I, '🏭 Workshops']];
+    for (const [k, z, n] of names) if (sim.demand[k] > 0.25 && st.day > 20 && !emptyLots(z)) hints.push(`${n} are in demand: zone more`);
+  }
+  if (st.plotAllow > 0) hints.push(`🗺️ ${st.plotAllow} land plot${st.plotAllow > 1 ? 's' : ''} ready to buy`);
+  $('alerts').innerHTML = al.slice(0, 3).map(a => `<div>${a}</div>`).join('') + hints.slice(0, 3 - Math.min(3, al.length)).map(a => `<div class="hint">${a}</div>`).join('');
   if (infoTile >= 0 && now % 1000 < 220) renderInfo();
 }
 const TUT = [
