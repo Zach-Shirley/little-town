@@ -3,9 +3,11 @@ import { MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, T, K, Z, BUILDINGS, plotPrice } f
 
 export const TILE = 32;
 const CH = 16; // chunk size in tiles
-const PAD = 1.4; // chunk top padding in tiles, for tall buildings
+const PAD = 1.5; // chunk top padding in tiles, for tall buildings; 1.5 keeps PAD*TILE*scale whole at every bucket, or tile rows seam
 const NCX = MAP_W / CH, NCY = MAP_H / CH;
 
+// a canvas stand-in that ignores everything: used to replay drawing code for its window positions
+const NOOP = new Proxy({}, { get: () => () => {}, set: () => true });
 function hash(i, s = 0) { let h = (i * 374761393 + s * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function shade(hex, f) { // f<0 darker, f>0 lighter
   const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
@@ -180,13 +182,14 @@ export class Renderer {
     g.fillStyle = wall; g.fillRect(x, y + d - h, w, h);
     if (opts.windows && h >= 8) {
       g.fillStyle = opts.windows; const rows = Math.floor((h - 3) / 5), cols = Math.max(1, Math.floor((w - 2) / 5));
-      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) g.fillRect(x + 2 + c * ((w - 2) / cols), y + d - h + 2 + r * 5, 2.5, 2.5);
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const wx = x + 2 + c * ((w - 2) / cols), wy = y + d - h + 2 + r * 5; g.fillRect(wx, wy, 2.5, 2.5); if (this.sink) this.sink.push(wx, wy, 2.5, 2.5); }
     }
     g.fillStyle = roof; g.fillRect(x, y - h, w, d);
     if (opts.ridge) { g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x, y - h + d / 2, w, d / 2); g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x, y - h + d / 2 - 1, w, 1.5); }
     if (opts.flat) { g.strokeStyle = 'rgba(0,0,0,0.15)'; g.lineWidth = 1; g.strokeRect(x + 1.5, y - h + 1.5, w - 3, d - 3); }
   }
   // Each zone and level has a few looks, picked from the tile's variety byte, so streets do not repeat.
+  lit(x, y, w, h) { if (this.sink) this.sink.push(x, y, w, h); } // a window that glows at night (drawn by drawLightChunk)
   drawZoneBuilding(g, i, px, py) {
     const s = this.sim, z = s.zone[i], L = s.lvl[i], v = s.vari[i], h1 = (v % 7) / 7, kind = (v >> 4) % 4;
     const wallR = WALL_R[v % 5], roofR = ROOF_R[(v >> 2) % 6];
@@ -196,11 +199,13 @@ export class Renderer {
         if (kind === 0) { // two cottages
           this.box(g, px + 3, py + 10, 11, 11, 6, wallR, roofR, { ridge: true });
           this.box(g, px + 17, py + 13, 12, 11, 6, WALL_R[(v + 2) % 5], ROOF_R[((v >> 2) + 3) % 6], { ridge: true });
+          this.lit(px + 7.5, py + 16.5, 2.5, 2.5); this.lit(px + 22, py + 19.5, 2.5, 2.5);
           return;
         }
         const x = px + 8 + (h1 - 0.5) * 4, y = py + 11;
         this.box(g, x, y, 16, 13, 6, wallR, roofR, { ridge: true });
         g.fillStyle = '#5a4636'; g.fillRect(x + 6, y + 8, 4, 5);
+        this.lit(x + 2, y + 8.5, 2.5, 2.5); this.lit(x + 11.5, y + 8.5, 2.5, 2.5);
         if (kind === 1) this.tree(g, px + 26, py + 7, 4, (v >> 1) % 4);
         if (kind === 2) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(px + 2, py + TILE - 3, TILE - 4, 1.5); for (let q = 2; q < TILE - 2; q += 4) g.fillRect(px + q, py + TILE - 5, 1, 3.5); }
         if (kind === 3) { g.fillStyle = '#e9d27a'; g.fillRect(px + 24, py + 22, 2, 2); g.fillStyle = '#e07a8a'; g.fillRect(px + 26, py + 25, 2, 2); g.fillRect(px + 22, py + 26, 2, 2); }
@@ -212,6 +217,7 @@ export class Renderer {
         else if (kind === 2) this.tree(g, px + 26, py + 22, 4.5, (v >> 1) % 4);
         else if (kind === 3) this.box(g, px + 18, py + 17, 10, 9, 6, wallR, roofR, { ridge: true }); // L-shaped wing
         g.fillStyle = '#5a4636'; g.fillRect(x + 7, y + 10, 4, 5);
+        this.lit(x + 2.5, y + 9, 2.5, 2.5); this.lit(x + 12.5, y + 9, 2.5, 2.5);
       } else if (L === 3) {
         if (kind <= 1) { // row houses with their own roofs
           for (let q = 0; q < 3; q++) this.box(g, px + 3 + q * 8.7, py + 8 + (q % 2), 8.7, 18, 13, WALL_R[(v + q) % 5], ROOF_R[((v >> 2) + q * 2) % 6], { ridge: true, windows: 'rgba(80,110,150,0.6)' });
@@ -251,12 +257,13 @@ export class Renderer {
         g.fillStyle = AWN[v % 5]; g.fillRect(x - 1, y + d - hh, w + 2, 3);
         g.fillStyle = 'rgba(255,255,255,0.5)'; for (let q = 0; q < w; q += 6) g.fillRect(x + q, y + d - hh, 3, 3);
         g.fillStyle = 'rgba(90,140,190,0.8)'; g.fillRect(x + 3, y + d - hh + 4, w - 6, Math.max(2, hh - 5));
+        this.lit(x + 3, y + d - hh + 4, w - 6, Math.max(2, hh - 5));
         if (kind === 3) for (let q = 0; q < 3; q++) { g.fillStyle = AWN[(v + q + 1) % 5]; g.beginPath(); g.arc(px + 8 + q * 8, py + TILE - 4, 3, 0, 7); g.fill(); } // café umbrellas
         else if (L === 2 && kind === 1) { g.fillStyle = AWN[(v + 2) % 5]; g.fillRect(x + w / 2 - 6, y - hh + 3, 12, 5); g.fillStyle = '#fff'; g.fillRect(x + w / 2 - 4, y - hh + 5, 8, 1); } // roof sign
       } else if (L === 3) {
         const col = ['#c9b8a0', '#b8c2cc', '#d0c0b0', '#a9b8c6'][v % 4];
         this.box(g, px + 4, py + 4, 24, 24, 16, shade(col, -0.2), col, { flat: true });
-        g.fillStyle = 'rgba(120,170,220,0.85)'; for (let r = 0; r < 3; r++) g.fillRect(px + 5, py + 28 - 16 + 2 + r * 4.6, 22, 2.4); // ribbon windows
+        g.fillStyle = 'rgba(120,170,220,0.85)'; for (let r = 0; r < 3; r++) { g.fillRect(px + 5, py + 28 - 16 + 2 + r * 4.6, 22, 2.4); this.lit(px + 5 + (r % 2) * 11, py + 28 - 16 + 2 + r * 4.6, 11, 2.4); } // ribbon windows
         if (kind === 2) { g.fillStyle = AWN[v % 5]; g.fillRect(px + 4, py + 25, 24, 3); }
       } else {
         const hh = L === 4 ? 26 : 38, glass = ['#6fa3d8', '#7cc0c9', '#8296d6', '#5f8fbf'][v % 4];
@@ -277,6 +284,7 @@ export class Renderer {
       g.fillStyle = '#8c7b62'; g.fillRect(px + 3, py + TILE - 8, 6, 5); // crates
       if (L <= 3 && kind === 1) { // silos and a shed
         this.box(g, px + 3, py + 12, 15, 14, hh, shade('#b5a28a', -0.18), '#b5a28a', {});
+        this.lit(px + 6, py + 26 - hh + 2.5, 3, 2); this.lit(px + 12, py + 26 - hh + 2.5, 3, 2);
         for (const [sx, sy] of [[23, 12], [23, 23]]) { g.fillStyle = 'rgba(0,0,0,0.18)'; g.beginPath(); g.arc(px + sx + 2, py + sy + 2, 5, 0, 7); g.fill(); g.fillStyle = '#c9ced3'; g.fillRect(px + sx - 5, py + sy - hh, 10, hh); g.beginPath(); g.arc(px + sx, py + sy - hh, 5, 0, 7); g.fillStyle = '#e3e7ea'; g.fill(); }
         g.fillStyle = '#7a6f66'; g.fillRect(px + 12, py + 6 - hh, 3, 7);
         return;
@@ -285,6 +293,7 @@ export class Renderer {
       const x = px + (TILE - w) / 2, y = py + (TILE - d) / 2 + 1;
       const wall = L >= 4 ? '#c7ccd3' : ['#b5a28a', '#a7a39c', '#b79a7f'][v % 3];
       this.box(g, x, y, w, d, hh, shade(wall, -0.18), wall, {});
+      for (let q = 3; q < w - 4; q += 6) this.lit(x + q, y + d - hh + 2.5, 3, 2);
       if (L >= 4 && kind % 2 === 0) { // clean tech: solar roof
         for (let q = 0; q < w - 4; q += 7) for (let r = 0; r < d - 4; r += 6) { g.fillStyle = '#2b3e66'; g.fillRect(x + 2 + q, y - hh + 2 + r, 6, 5); g.fillStyle = 'rgba(160,200,255,0.4)'; g.fillRect(x + 2 + q, y - hh + 2 + r, 6, 1.5); }
       } else {
@@ -399,12 +408,12 @@ export class Renderer {
     const v0 = this.toWorld(0, 0), v1 = this.toWorld(this.w, this.h);
     const cx0 = Math.max(0, Math.floor(v0.x / (CH * TILE))), cx1 = Math.min(NCX - 1, Math.floor(v1.x / (CH * TILE)));
     const cy0 = Math.max(0, Math.floor(v0.y / (CH * TILE))), cy1 = Math.min(NCY - 1, Math.floor((v1.y + PAD * TILE) / (CH * TILE)));
-    let drawn = 0;
+    let drawn = 0; const bleed = 1 / (c.z * dpr); // a screen pixel of overlap hides seams between chunks
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
       const n = cy * NCX + cx;
       if (!this.chunks[n] && drawn < 6) { this.drawChunk(n); drawn++; }
       const ch = this.chunks[n]; if (!ch) continue;
-      ctx.drawImage(ch, cx * CH * TILE, cy * CH * TILE - PAD * TILE, CH * TILE, (CH + PAD) * TILE);
+      ctx.drawImage(ch, cx * CH * TILE, cy * CH * TILE - PAD * TILE, CH * TILE + bleed, (CH + PAD) * TILE + bleed);
     }
     if (this.bucket >= 2) { // keep memory low when zoomed in: drop far chunks
       for (let n = 0; n < this.chunks.length; n++) { const cx = n % NCX, cy = Math.floor(n / NCX); if (this.chunks[n] && (cx < cx0 - 1 || cx > cx1 + 1 || cy < cy0 - 1 || cy > cy1 + 1)) { this.chunks[n] = null; this.pool[n] = null; } }
@@ -469,14 +478,12 @@ export class Renderer {
         if ((x + y) % 2) continue; // streetlights on every other tile, alternating sides
         g.globalAlpha = 0.55; g.drawImage(this.glow, x * TILE + ((x + y) % 4 ? 2 : 18), y * TILE + ((x + y) % 4 ? 2 : 18), 14, 14);
       } else if (k === K.ZONE && s.lvl[i] > 0 && s.pow[i] && !s.burn[i]) {
-        const L = s.lvl[i], z = s.zone[i], v = s.vari[i];
-        const hh = z === 1 ? [0, 6, 9, 14, 22, 34][L] : z === 2 ? [0, 7, 10, 16, 26, 38][L] : [0, 7, 10, 13, 16, 20][L];
-        g.globalAlpha = 0.9; g.fillStyle = z === 2 ? '#bfe4ff' : z === 3 ? '#ffd27a' : '#ffd98a';
-        for (let q = 0; q < Math.min(6, L + 1); q++) {
-          if (hash(i, q + 40) < 0.3) continue;
-          g.fillRect(x * TILE + 7 + hash(i, q + 7) * 16, y * TILE + TILE - 7 - hash(i, q + 3) * Math.max(3, hh - 2), 2.6, 2.6);
-        }
-        if (v % 3 === 0 || z === 2) { g.globalAlpha = z === 2 ? 0.5 : 0.3; g.drawImage(this.glow, x * TILE + 4, y * TILE + 6, 24, 24); }
+        // replay the building's drawing with a no-op canvas to collect exactly where its windows are
+        const z = s.zone[i], v = s.vari[i];
+        this.sink = []; this.drawZoneBuilding(NOOP, i, x * TILE, y * TILE); const w = this.sink; this.sink = null;
+        g.globalAlpha = 0.95; g.fillStyle = z === 2 ? '#bfe4ff' : z === 3 ? '#ffd27a' : '#ffd98a';
+        for (let q = 0; q < w.length; q += 4) if (hash(i, q + 40) > 0.32) { g.globalAlpha = w[q + 2] > 4 ? 0.6 : 0.95; g.fillRect(w[q], w[q + 1], w[q + 2], w[q + 3]); } // wide panes (shop fronts, ribbons) glow softer
+        if (v % 3 === 0 || z === 2) { g.globalAlpha = z === 2 ? 0.45 : 0.25; g.drawImage(this.glow, x * TILE + 4, y * TILE + 6, 24, 24); }
       } else if (k === K.BLD && s.pow[i]) {
         const b = s.st.blds[s.bidx[i]]; const sz = b ? BUILDINGS[b.t].size : 1;
         g.globalAlpha = 0.6; g.drawImage(this.glow, x * TILE, y * TILE, sz * TILE, sz * TILE);
