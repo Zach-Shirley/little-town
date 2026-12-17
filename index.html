@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b2230">
+<meta name="description" content="Little Town: lay roads, zone homes, shops and workshops, and grow a hamlet into a grand capital.">
+<title>Little Town</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="map"></canvas>
+
+<header id="top">
+  <button id="btn-menu" class="ib" title="Menu" aria-label="Menu">☰</button>
+  <div id="town"><b id="town-name">Little Town</b><span id="town-rank">Hamlet</span></div>
+  <div class="stat" id="s-money" title="Money (last month's change)"><span>💰</span><b id="money">$0</b><i id="money-d"></i></div>
+  <div class="stat" id="s-pop" title="Population"><span>👥</span><b id="pop">0</b></div>
+  <div class="stat" id="s-hap" title="Happiness"><span id="hap-ico">🙂</span><b id="hap">60</b></div>
+  <div class="stat" id="s-date"><b id="date">Jan Y1</b></div>
+  <div id="speeds" role="group" aria-label="Speed">
+    <button data-speed="0" title="Pause (Space)">⏸</button>
+    <button data-speed="1" title="Normal (1)">1×</button>
+    <button data-speed="2" title="Fast (2)">2×</button>
+    <button data-speed="3" title="Fastest (3)">3×</button>
+  </div>
+  <button id="btn-mute" class="ib" title="Sound (M)" aria-label="Mute">🔊</button>
+</header>
+
+<div id="hud">
+  <div id="rci" title="Demand: Homes, Shops, Workshops">
+    <div class="bar"><div class="fill" id="d-r"></div><label>H</label></div>
+    <div class="bar"><div class="fill" id="d-c"></div><label>S</label></div>
+    <div class="bar"><div class="fill" id="d-i"></div><label>W</label></div>
+  </div>
+  <button id="goal" title="Milestones and achievements">
+    <div id="goal-text">Next: Village</div>
+    <div class="pbar"><div id="goal-fill"></div></div>
+  </button>
+</div>
+<div id="alerts"></div>
+<div id="tutorial" hidden></div>
+<div id="toasts"></div>
+
+<div id="tray" hidden></div>
+<nav id="tools"></nav>
+
+<div id="info" hidden></div>
+<div id="modal" hidden><div class="card" id="modal-card"></div></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

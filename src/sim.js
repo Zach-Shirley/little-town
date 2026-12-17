@@ -1,0 +1,732 @@
+// Little Town simulation. Pure logic, no DOM: the game and the headless mayor both use it.
+import {
+  MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, DAYS_PER_MONTH, T, K, Z, ZCAP, LEVEL_REQ, IND_REQ,
+  COST, ROAD_UPKEEP, INC, GROW, COV, BUILDINGS, MILESTONES, ACHIEVEMENTS, plotPrice, SAVE_VERSION, GAME_ID,
+} from './data.js';
+
+const N = MAP_W * MAP_H;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+function rngStep(s) { // mulberry32 step: returns [value, newState]
+  s = (s + 0x6D2B79F5) | 0;
+  let t = s;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return [((t ^ (t >>> 14)) >>> 0) / 4294967296, s];
+}
+
+function b64enc(u8) { let s = ''; for (let i = 0; i < u8.length; i += 4096) s += String.fromCharCode.apply(null, u8.subarray(i, i + 4096)); return btoa(s); }
+function b64dec(str, len) { const s = atob(str); const u = new Uint8Array(len); for (let i = 0; i < len && i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+
+// ---------- map generation ----------
+function genMap(seed) {
+  let st = seed | 0;
+  const r = () => { const o = rngStep(st); st = o[1]; return o[0]; };
+  const terrain = new Uint8Array(N);
+  const g = 9, grid = [], grid2 = [];
+  for (let i = 0; i < g * g; i++) { grid.push(r()); grid2.push(r()); }
+  const vn = (gr, x, y) => {
+    const fx = x / MAP_W * (g - 1), fy = y / MAP_H * (g - 1);
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(g - 1, x0 + 1), y1 = Math.min(g - 1, y0 + 1);
+    const tx = fx - x0, ty = fy - y0, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const a = gr[y0 * g + x0], b = gr[y0 * g + x1], c = gr[y1 * g + x0], d = gr[y1 * g + x1];
+    return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+  };
+  // forest
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const n = vn(grid, x, y) * 0.75 + r() * 0.25;
+    const start = x >= 16 && x < 48 && y >= 16 && y < 32;
+    if (n > (start ? 0.74 : 0.6)) terrain[y * MAP_W + x] = T.FOREST;
+  }
+  // river across the lower middle, west to east
+  let ry = 37 + r() * 5, w = 2;
+  for (let x = 0; x < MAP_W; x++) {
+    ry += (r() - 0.5) * 1.3 + (40 - ry) * 0.05;
+    w = clamp(w + (r() < 0.2 ? (r() < 0.5 ? -1 : 1) : 0), 2, 3);
+    for (let k = 0; k < w; k++) { const y = Math.round(ry) + k; if (y >= 0 && y < MAP_H) terrain[y * MAP_W + x] = T.WATER; }
+  }
+  // a lake in a far corner and a pond in the starting land
+  const ellipse = (cx, cy, rx, ry2) => {
+    for (let y = Math.floor(cy - ry2 - 1); y <= cy + ry2 + 1; y++) for (let x = Math.floor(cx - rx - 1); x <= cx + rx + 1; x++) {
+      if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue;
+      const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry2) ** 2 + (vn(grid2, x, y) - 0.5) * 0.5;
+      if (d < 1) terrain[y * MAP_W + x] = T.WATER;
+    }
+  };
+  const corner = r() < 0.5;
+  ellipse(corner ? 8 + r() * 4 : 54 - r() * 4, 6 + r() * 4, 4 + r() * 2, 3 + r() * 2);
+  ellipse(20 + r() * 24, 19 + r() * 9, 1.6 + r(), 1.3 + r() * 0.8);
+  // sand beside water
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const i = y * MAP_W + x;
+    if (terrain[i] === T.WATER) continue;
+    let nearW = false;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < MAP_W && yy < MAP_H && terrain[yy * MAP_W + xx] === T.WATER) nearW = true;
+    }
+    if (nearW && r() < 0.7) terrain[i] = T.SAND;
+  }
+  return { terrain, rng: st };
+}
+
+export function newState(seed, name) {
+  seed = (seed >>> 0) || 1;
+  const m = genMap(seed);
+  const plots = new Array(PLOTS_X * PLOTS_Y).fill(0);
+  plots[1 * PLOTS_X + 1] = 1; plots[1 * PLOTS_X + 2] = 1;
+  return {
+    v: SAVE_VERSION, id: GAME_ID, seed, rng: m.rng ^ 0x5bd1e995, name: name || 'Little Town',
+    day: 0, money: 15000, tax: { r: 9, c: 9, i: 9 }, loan: 0,
+    milestone: 0, plotAllow: 0, plots, hap: 60,
+    blds: [], ach: {}, effects: [], pending: null, news: [], hist: [],
+    stats: { firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0 },
+    last: null, tutorial: 0,
+    tiles: { terrain: b64enc(m.terrain), kind: '', zone: '', lvl: '', burn: '', vari: '' },
+  };
+}
+
+export class Sim {
+  constructor(st) {
+    this.st = st;
+    this.msgs = []; // runtime UI messages
+    this.offline = false;
+    this.terrain = b64dec(st.tiles.terrain, N);
+    this.kind = st.tiles.kind ? b64dec(st.tiles.kind, N) : new Uint8Array(N);
+    this.zone = st.tiles.zone ? b64dec(st.tiles.zone, N) : new Uint8Array(N);
+    this.lvl = st.tiles.lvl ? b64dec(st.tiles.lvl, N) : new Uint8Array(N);
+    this.burn = st.tiles.burn ? b64dec(st.tiles.burn, N) : new Uint8Array(N);
+    this.vari = st.tiles.vari ? b64dec(st.tiles.vari, N) : new Uint8Array(N);
+    this.bidx = new Int16Array(N).fill(-1);
+    this.comp = new Int32Array(N);
+    this.acc = new Int32Array(N);
+    this.pow = new Uint8Array(N);
+    this.wat = new Uint8Array(N);
+    this.pol = new Float32Array(N);
+    this.lv = new Uint8Array(N);
+    this.cov = {}; for (const c of COV) this.cov[c] = new Uint8Array(N);
+    this.waterNear = new Uint8Array(N); this.forestNear = new Uint8Array(N);
+    this.version = 0; // bumps on any visual change
+    this.dirty = true;
+    this.rebuildBidx();
+    this.computeNear();
+    this.recalc();
+    this.demand = { r: 0, c: 0, i: 0 };
+    this.computeDemand();
+  }
+
+  static create(seed, name) { return new Sim(newState(seed, name)); }
+  static fromJSON(obj) { return new Sim(migrate(obj)); }
+  toJSON() {
+    const st = this.st;
+    st.tiles = { terrain: b64enc(this.terrain), kind: b64enc(this.kind), zone: b64enc(this.zone), lvl: b64enc(this.lvl), burn: b64enc(this.burn), vari: b64enc(this.vari) };
+    return st;
+  }
+
+  rand() { const o = rngStep(this.st.rng); this.st.rng = o[1]; return o[0]; }
+  log(text, kind = 'info', at = -1) {
+    this.msgs.push({ text, kind, at });
+    if (kind !== 'quiet') { this.st.news.unshift({ d: this.st.day, t: text }); if (this.st.news.length > 30) this.st.news.length = 30; }
+  }
+
+  // ---------- geometry helpers ----------
+  idx(x, y) { return y * MAP_W + x; }
+  inb(x, y) { return x >= 0 && y >= 0 && x < MAP_W && y < MAP_H; }
+  plotOf(x, y) { return Math.floor(y / PLOT) * PLOTS_X + Math.floor(x / PLOT); }
+  owned(x, y) { return this.inb(x, y) && this.st.plots[this.plotOf(x, y)] === 1; }
+  get date() { const d = this.st.day; return { y: Math.floor(d / 360) + 1, m: Math.floor(d / 30) % 12, d: d % 30 + 1 }; }
+  unlocked(type) { return BUILDINGS[type].m <= this.st.milestone; }
+
+  rebuildBidx() {
+    this.bidx.fill(-1);
+    this.st.blds.forEach((b, n) => {
+      const s = BUILDINGS[b.t].size;
+      for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) this.bidx[this.idx(b.x + dx, b.y + dy)] = n;
+    });
+  }
+  computeNear() {
+    for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+      let w = 0, f = 0;
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        const xx = x + dx, yy = y + dy; if (!this.inb(xx, yy)) continue;
+        const t = this.terrain[this.idx(xx, yy)];
+        if (t === T.WATER) w = 1; else if (t === T.FOREST && Math.abs(dx) + Math.abs(dy) <= 2) f = 1;
+      }
+      this.waterNear[this.idx(x, y)] = w; this.forestNear[this.idx(x, y)] = f;
+    }
+  }
+
+  // ---------- player actions (dry = cost preview only) ----------
+  roadPath(x0, y0, x1, y1) {
+    const out = [];
+    const horizFirst = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
+    const sx = Math.sign(x1 - x0), sy = Math.sign(y1 - y0);
+    let x = x0, y = y0; out.push([x, y]);
+    if (horizFirst) { while (x !== x1) { x += sx; out.push([x, y]); } while (y !== y1) { y += sy; out.push([x, y]); } }
+    else { while (y !== y1) { y += sy; out.push([x, y]); } while (x !== x1) { x += sx; out.push([x, y]); } }
+    return out;
+  }
+  roadCost(x, y) {
+    if (!this.owned(x, y)) return -1;
+    const i = this.idx(x, y), k = this.kind[i];
+    if (k === K.ROAD) return 0;
+    if (k === K.BLD || k === K.PART) return -1;
+    if (k === K.ZONE && this.lvl[i] > 0) return -1; // won't bulldoze homes by accident
+    const t = this.terrain[i];
+    return t === T.WATER ? COST.bridge : COST.road + (t === T.FOREST ? COST.clear : 0);
+  }
+  buildRoads(path, dry = false) {
+    let cost = 0, n = 0, bridge = false;
+    for (const [x, y] of path) { const c = this.roadCost(x, y); if (c > 0) { cost += c; n++; if (this.terrain[this.idx(x, y)] === T.WATER) bridge = true; } }
+    if (dry) return { ok: n > 0 && cost <= this.st.money, cost, n };
+    if (n === 0) return { ok: false, cost: 0, msg: 'Nothing to build there.' };
+    if (cost > this.st.money) return { ok: false, cost, msg: 'Not enough money.' };
+    for (const [x, y] of path) {
+      const c = this.roadCost(x, y); if (c <= 0) continue;
+      const i = this.idx(x, y);
+      if (this.terrain[i] === T.FOREST) this.terrain[i] = T.GRASS;
+      this.kind[i] = K.ROAD; this.zone[i] = 0; this.lvl[i] = 0;
+    }
+    this.st.money -= cost; this.st.stats.roadsBuilt += n;
+    if (bridge) this.unlockAch('bridge');
+    this.unlockAch('road');
+    this.changed();
+    return { ok: true, cost, n };
+  }
+  rectTiles(x0, y0, x1, y1) {
+    const out = [];
+    for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) if (this.inb(x, y)) out.push([x, y]);
+    return out;
+  }
+  zoneCost(x, y, z) {
+    if (!this.owned(x, y)) return -1;
+    const i = this.idx(x, y), k = this.kind[i], t = this.terrain[i];
+    if (t === T.WATER) return -1;
+    if (k === K.ZONE) return this.zone[i] === z ? 0 : (this.lvl[i] > 0 ? -1 : COST.zone);
+    if (k !== K.EMPTY) return -1;
+    return COST.zone + (t === T.FOREST ? COST.clear : 0);
+  }
+  zoneRect(tiles, z, dry = false) {
+    let cost = 0, n = 0;
+    for (const [x, y] of tiles) { const c = this.zoneCost(x, y, z); if (c > 0) { cost += c; n++; } }
+    if (dry) return { ok: n > 0 && cost <= this.st.money, cost, n };
+    if (n === 0) return { ok: false, cost: 0, msg: 'Nothing to zone there.' };
+    if (cost > this.st.money) return { ok: false, cost, msg: 'Not enough money.' };
+    for (const [x, y] of tiles) {
+      if (this.zoneCost(x, y, z) <= 0) continue;
+      const i = this.idx(x, y);
+      if (this.terrain[i] === T.FOREST) this.terrain[i] = T.GRASS;
+      this.kind[i] = K.ZONE; this.zone[i] = z; this.lvl[i] = 0;
+    }
+    this.st.money -= cost; this.changed();
+    return { ok: true, cost, n };
+  }
+  canPlace(type, x, y) {
+    const b = BUILDINGS[type]; if (!b) return { ok: false, msg: 'Unknown building.' };
+    if (!this.unlocked(type)) return { ok: false, msg: `Unlocks at ${MILESTONES[b.m].name}.` };
+    let cost = b.cost, touchesWater = false;
+    for (let dy = 0; dy < b.size; dy++) for (let dx = 0; dx < b.size; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (!this.owned(xx, yy)) return { ok: false, msg: 'You need to own this land.' };
+      const i = this.idx(xx, yy), k = this.kind[i], t = this.terrain[i];
+      if (t === T.WATER) return { ok: false, msg: 'Cannot build on water.' };
+      if (!(k === K.EMPTY || (k === K.ZONE && this.lvl[i] === 0 && !this.burn[i]))) return { ok: false, msg: 'That spot is taken.' };
+      if (t === T.FOREST) cost += COST.clear;
+    }
+    if (b.needsWater) {
+      for (let dy = -1; dy <= b.size; dy++) for (let dx = -1; dx <= b.size; dx++) {
+        const xx = x + dx, yy = y + dy; if (this.inb(xx, yy) && this.terrain[this.idx(xx, yy)] === T.WATER) touchesWater = true;
+      }
+      if (!touchesWater) return { ok: false, msg: 'Must touch water.' };
+    }
+    if (cost > this.st.money) return { ok: false, cost, msg: 'Not enough money.' };
+    return { ok: true, cost };
+  }
+  placeBuilding(type, x, y) {
+    const c = this.canPlace(type, x, y); if (!c.ok) return c;
+    const b = BUILDINGS[type];
+    for (let dy = 0; dy < b.size; dy++) for (let dx = 0; dx < b.size; dx++) {
+      const i = this.idx(x + dx, y + dy);
+      if (this.terrain[i] === T.FOREST) this.terrain[i] = T.GRASS;
+      this.kind[i] = dx === 0 && dy === 0 ? K.BLD : K.PART; this.zone[i] = 0; this.lvl[i] = 0;
+    }
+    this.st.blds.push({ t: type, x, y });
+    this.st.money -= c.cost;
+    this.rebuildBidx();
+    if (type === 'stadium') this.unlockAch('stadium');
+    if (type === 'monument') this.unlockAch('spire');
+    this.changed();
+    return { ok: true, cost: c.cost };
+  }
+  bulldozeTiles(tiles, dry = false) {
+    let cost = 0, n = 0; const seen = new Set();
+    for (const [x, y] of tiles) {
+      if (!this.owned(x, y)) continue;
+      const i = this.idx(x, y), k = this.kind[i];
+      if (k === K.EMPTY) { if (this.terrain[i] === T.FOREST) { cost += COST.clear; n++; } continue; }
+      if (k === K.BLD || k === K.PART) { const b = this.bidx[i]; if (!seen.has(b)) { seen.add(b); n++; } continue; }
+      n++;
+      if (k === K.ZONE && this.lvl[i] > 0) cost += 2 * this.lvl[i];
+    }
+    if (dry) return { ok: n > 0 && cost <= this.st.money, cost, n };
+    if (n === 0) return { ok: false, cost: 0, msg: 'Nothing to clear.' };
+    if (cost > this.st.money) return { ok: false, cost, msg: 'Not enough money.' };
+    const remove = [...seen].sort((a, b) => b - a);
+    for (const [x, y] of tiles) {
+      if (!this.owned(x, y)) continue;
+      const i = this.idx(x, y), k = this.kind[i];
+      if (k === K.ROAD || k === K.ZONE) { this.kind[i] = K.EMPTY; this.zone[i] = 0; this.lvl[i] = 0; this.burn[i] = 0; }
+      else if (k === K.EMPTY && this.terrain[i] === T.FOREST) this.terrain[i] = T.GRASS;
+    }
+    for (const n2 of remove) {
+      const b = this.st.blds[n2], s = BUILDINGS[b.t].size;
+      for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) { const i = this.idx(b.x + dx, b.y + dy); this.kind[i] = K.EMPTY; }
+      this.st.blds.splice(n2, 1);
+    }
+    this.rebuildBidx();
+    this.st.money -= cost; this.changed();
+    return { ok: true, cost, n };
+  }
+  plotBuyable(p) {
+    const st = this.st; if (st.plots[p]) return { ok: false, msg: 'Already yours.' };
+    const px = p % PLOTS_X, py = Math.floor(p / PLOTS_X);
+    const adj = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const x = px + dx, y = py + dy; return x >= 0 && y >= 0 && x < PLOTS_X && y < PLOTS_Y && st.plots[y * PLOTS_X + x]; });
+    if (!adj) return { ok: false, msg: 'Buy land next to your town.' };
+    const price = plotPrice(st.plots.reduce((a, b) => a + b, 0));
+    if (st.plotAllow <= 0) return { ok: false, price, msg: 'Reach the next milestone to buy more land.' };
+    if (price > st.money) return { ok: false, price, msg: 'Not enough money.' };
+    return { ok: true, price };
+  }
+  buyPlot(p) {
+    const c = this.plotBuyable(p); if (!c.ok) return c;
+    this.st.plots[p] = 1; this.st.plotAllow--; this.st.money -= c.price;
+    if (this.st.plots.every(v => v)) this.unlockAch('land');
+    this.log('New land bought. Room to grow!', 'good');
+    this.changed();
+    return c;
+  }
+  setTax(k, v) { this.st.tax[k] = clamp(Math.round(v), 0, 20); this.computeDemand(); }
+  maxLoan() { return 10000 * (this.st.milestone + 1); }
+  borrow(amount) {
+    const room = this.maxLoan() - this.st.loan; const a = Math.min(amount, room);
+    if (a <= 0) return { ok: false, msg: 'Loan limit reached.' };
+    this.st.loan += a; this.st.money += a; return { ok: true, amount: a };
+  }
+  repay(amount) {
+    const a = Math.min(amount, this.st.loan, Math.max(0, Math.floor(this.st.money)));
+    if (a <= 0) return { ok: false, msg: 'Nothing to repay.' };
+    this.st.loan -= a; this.st.money -= a; return { ok: true, amount: a };
+  }
+
+  changed() { this.dirty = true; this.version++; }
+
+  // ---------- derived state ----------
+  recalc() {
+    const { kind, zone, lvl, comp, acc, pow, wat } = this;
+    const st = this.st;
+    // road components
+    comp.fill(-1);
+    let nc = 0; const q = new Int32Array(N);
+    for (let i = 0; i < N; i++) {
+      if (kind[i] !== K.ROAD || comp[i] >= 0) continue;
+      let h = 0, t = 0; q[t++] = i; comp[i] = nc;
+      while (h < t) {
+        const j = q[h++], x = j % MAP_W, y = (j / MAP_W) | 0;
+        if (x > 0 && kind[j - 1] === K.ROAD && comp[j - 1] < 0) { comp[j - 1] = nc; q[t++] = j - 1; }
+        if (x < MAP_W - 1 && kind[j + 1] === K.ROAD && comp[j + 1] < 0) { comp[j + 1] = nc; q[t++] = j + 1; }
+        if (y > 0 && kind[j - MAP_W] === K.ROAD && comp[j - MAP_W] < 0) { comp[j - MAP_W] = nc; q[t++] = j - MAP_W; }
+        if (y < MAP_H - 1 && kind[j + MAP_W] === K.ROAD && comp[j + MAP_W] < 0) { comp[j + MAP_W] = nc; q[t++] = j + MAP_W; }
+      }
+      nc++;
+    }
+    // road access: zones reach a road within 2 tiles; buildings must touch one
+    acc.fill(-1);
+    const offs = [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    this.zoneList = [];
+    for (let i = 0; i < N; i++) {
+      if (kind[i] !== K.ZONE) continue;
+      this.zoneList.push(i);
+      const x = i % MAP_W, y = (i / MAP_W) | 0;
+      for (const [dx, dy] of offs) { const xx = x + dx, yy = y + dy; if (this.inb(xx, yy) && kind[yy * MAP_W + xx] === K.ROAD) { acc[i] = comp[yy * MAP_W + xx]; break; } }
+    }
+    const bAcc = st.blds.map(b => {
+      const s = BUILDINGS[b.t].size;
+      for (let dy = -1; dy <= s; dy++) for (let dx = -1; dx <= s; dx++) {
+        if ((dx < 0 || dx >= s) && (dy < 0 || dy >= s)) continue;
+        const xx = b.x + dx, yy = b.y + dy;
+        if (this.inb(xx, yy) && kind[yy * MAP_W + xx] === K.ROAD) return comp[yy * MAP_W + xx];
+      }
+      return -1;
+    });
+    st.blds.forEach((b, n) => { const s = BUILDINGS[b.t].size; for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) acc[this.idx(b.x + dx, b.y + dy)] = bAcc[n]; });
+    this.bAcc = bAcc;
+
+    // utilities per road component
+    const storm = this.effect('storm'), heat = this.effect('heat');
+    const pS = new Float64Array(nc), wS = new Float64Array(nc);
+    let totPS = 0, totWS = 0, coal = false;
+    st.blds.forEach((b, n) => {
+      const d = BUILDINGS[b.t]; const c = bAcc[n]; if (c < 0) return;
+      if (d.power) { const p = d.power * (storm && b.t === 'wind' ? 0.5 : 1); pS[c] += p; totPS += p; if (b.t === 'coal') coal = true; }
+      if (d.water) { wS[c] += d.water; totWS += d.water; }
+    });
+    const pD = new Float64Array(nc), wD = new Float64Array(nc);
+    pow.fill(0); wat.fill(0);
+    let totPD = 0, totWD = 0, outP = 0, outW = 0, served = 0;
+    let outWeighted = 0;
+    const consume = (i, c, pd, wd, wgt = 1) => {
+      served++;
+      let miss = 0;
+      if (c < 0) { outP++; outW++; outWeighted += wgt; return; }
+      totPD += pd; totWD += wd;
+      if (pD[c] + pd <= pS[c] + 1e-9) { pD[c] += pd; pow[i] = 1; } else { outP++; miss = 1; }
+      if (wD[c] + wd <= wS[c] + 1e-9) { wD[c] += wd; wat[i] = 1; } else { outW++; miss = 1; }
+      outWeighted += miss * wgt;
+    };
+    // services first so they stay on in a shortage
+    st.blds.forEach((b, n) => {
+      const d = BUILDINGS[b.t]; if (d.power || d.water) { const s = d.size; for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) { const i = this.idx(b.x + dx, b.y + dy); pow[i] = 1; wat[i] = 1; } return; }
+      const i0 = this.idx(b.x, b.y);
+      consume(i0, bAcc[n], d.size * d.size * 2, d.size * d.size * 1.5);
+      const s = d.size; for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) { const i = this.idx(b.x + dx, b.y + dy); pow[i] = pow[i0]; wat[i] = wat[i0]; }
+    });
+    const wm = heat ? 1.4 : 1;
+    for (const i of this.zoneList) {
+      const L = lvl[i]; if (!L) continue;
+      const z = zone[i];
+      const pd = z === Z.R ? L : z === Z.C ? L * 1.5 : L * 3;
+      const wd = (z === Z.R ? L * 1.2 : z === Z.C ? L : L * 2) * wm;
+      consume(i, acc[i], pd, wd, L === 1 ? 0.3 : 1);
+    }
+    this.util = { pS: totPS, pD: totPD, wS: totWS, wD: totWD, outP, outW, outWeighted, served, coal, comps: nc };
+
+    // coverage
+    for (const c of COV) this.cov[c].fill(0);
+    st.blds.forEach((b, n) => {
+      const d = BUILDINGS[b.t]; if (!d.cov || bAcc[n] < 0) return;
+      const cx = b.x + d.size / 2 - 0.5, cy = b.y + d.size / 2 - 0.5, r = d.r, arr = this.cov[d.cov];
+      for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(MAP_H - 1, Math.ceil(cy + r)); y++)
+        for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(MAP_W - 1, Math.ceil(cx + r)); x++)
+          if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) arr[y * MAP_W + x] = 1;
+    });
+    // pollution
+    const pol = this.pol; pol.fill(0);
+    const emit = (cx, cy, amt, r) => {
+      for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(MAP_H - 1, Math.ceil(cy + r)); y++)
+        for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(MAP_W - 1, Math.ceil(cx + r)); x++) {
+          const d = Math.hypot(x - cx, y - cy); if (d <= r) pol[y * MAP_W + x] += amt * (1 - d / (r + 1));
+        }
+    };
+    for (const i of this.zoneList) if (zone[i] === Z.I && lvl[i] > 0) emit(i % MAP_W, (i / MAP_W) | 0, (5 + 2.5 * lvl[i]) * (lvl[i] >= 4 ? 0.6 : 1), 3);
+    st.blds.forEach(b => { const d = BUILDINGS[b.t]; if (d.pol) emit(b.x + 0.5, b.y + 0.5, d.pol, 6); });
+    for (let i = 0; i < N; i++) {
+      let p = pol[i];
+      if (this.cov.transit[i]) p *= 0.8;
+      if (this.forestNear[i]) p *= 0.85;
+      pol[i] = Math.min(100, p);
+    }
+    // land value
+    const cv = this.cov;
+    for (let i = 0; i < N; i++) {
+      let v = 22 + cv.park[i] * 14 + cv.edu[i] * 10 + cv.health[i] * 6 + cv.police[i] * 8 + cv.fire[i] * 4 + cv.transit[i] * 10 + this.waterNear[i] * 8 + this.forestNear[i] * 4;
+      v -= pol[i] * 0.9;
+      this.lv[i] = clamp(Math.round(v), 0, 100);
+    }
+    this.recount();
+    this.dirty = false;
+  }
+  recount() {
+    let pop = 0, jc = 0, ji = 0, rTiles = 0, rCov = {}, resPol = 0;
+    for (const c of COV) rCov[c] = 0;
+    for (const i of this.zoneList) {
+      const L = this.lvl[i], z = this.zone[i];
+      if (z === Z.R) { rTiles++; const p = ZCAP[1][L]; pop += p; for (const c of COV) if (this.cov[c][i]) rCov[c] += p; resPol += this.pol[i] * p; }
+      else if (z === Z.C) jc += ZCAP[2][L]; else if (z === Z.I) ji += ZCAP[3][L];
+    }
+    for (const c of COV) rCov[c] = pop > 0 ? rCov[c] / pop : 0;
+    this.tot = { pop, jc, ji, rTiles, rCov, resPol: pop > 0 ? resPol / pop : 0 };
+  }
+  effect(type) { return this.st.effects.find(e => e.type === type && e.until > this.st.day); }
+  landmarks() { let hap = 0, cdem = 0, idem = 0, tax = 0; for (const b of this.st.blds) { const d = BUILDINGS[b.t]; hap += d.hap || 0; cdem += d.cdem || 0; idem += d.idem || 0; tax += d.taxBoost || 0; } return { hap, cdem, idem, tax }; }
+
+  computeDemand() {
+    const { pop, jc, ji } = this.tot; const tax = this.st.tax; const lm = this.landmarks();
+    const W = pop * 0.5, J = jc + ji;
+    const dem = (target, have, floor) => clamp((target - have) / Math.max(floor, target * 0.5), -1, 1);
+    const taxAdj = t => (t - 9) * 0.04;
+    const tour = this.effect('tourists') ? 0.3 : 0, inv = this.effect('investor') ? 0.4 : 0, fest = this.effect('festival') ? 0.1 : 0;
+    const attract = (GROW.attract0 + GROW.attractM * this.st.milestone) * Math.pow(Math.max(0.2, this.st.hap) / 60, 2);
+    this.attract = attract;
+    this.demand.r = clamp(dem(J * 2 + attract, pop, 40) + (this.st.hap - 55) / 300 - taxAdj(tax.r), -1, 1);
+    this.demand.c = clamp(dem(pop * 0.2 + 6, jc, 10) + tour + fest + lm.cdem - taxAdj(tax.c), -1, 1);
+    this.demand.i = clamp(dem(pop * 0.3 + 10, ji, 10) + inv + lm.idem - taxAdj(tax.i), -1, 1);
+    this.unemp = W > 0 ? Math.max(0, (W - J) / W) : 0;
+  }
+  happinessTarget() {
+    const t = this.tot, u = this.util, st = this.st;
+    const parts = {};
+    let h = 55;
+    const kinds = { park: 'park', edu: 'school', health: 'clinic', fire: 'fire', police: 'police', transit: 'bus' };
+    for (const c of COV) {
+      if (!this.unlocked(kinds[c])) continue;
+      const v = (t.rCov[c] - 0.5) * (c === 'transit' ? 8 : 12); parts[c] = v; h += v;
+    }
+    const avgTax = (st.tax.r + st.tax.c + st.tax.i) / 3;
+    parts.tax = -(avgTax - 9) * 2.5; h += parts.tax;
+    parts.jobs = t.pop > 30 ? -Math.max(0, this.unemp - 0.06) * 60 : 0; h += parts.jobs;
+    parts.pollution = -t.resPol * 0.5; h += parts.pollution;
+    const out = u.served > 0 ? u.outWeighted / u.served : 0;
+    parts.utilities = -out * 35; h += parts.utilities;
+    const lm = this.landmarks(); parts.landmarks = lm.hap; h += lm.hap;
+    let ev = 0;
+    if (this.effect('festival')) ev += 12; if (this.effect('fireworks')) ev += 4;
+    if (this.effect('storm')) ev -= 5; if (this.effect('flu')) ev -= 8; if (this.effect('grumble')) ev -= 3;
+    parts.events = ev; h += ev;
+    this.hapParts = parts;
+    return clamp(h, 0, 100);
+  }
+  maxLevel(i) {
+    const z = this.zone[i], m = this.st.milestone;
+    for (let L = 5; L >= 1; L--) {
+      if (z === Z.I) { const r = IND_REQ[L]; if (m >= r.m && (!r.edu || this.cov.edu[i])) return L; }
+      else { const r = LEVEL_REQ[L]; if (m >= r.m && this.lv[i] >= r.lv) return L; }
+    }
+    return 1;
+  }
+  // why a zone tile is not growing (for the inspector)
+  growthBlocker(i) {
+    if (this.kind[i] !== K.ZONE) return '';
+    if (this.burn[i]) return 'Burned down. Will be cleared soon.';
+    if (this.acc[i] < 0) return 'Needs a road within 2 tiles.';
+    const L = this.lvl[i];
+    if (L >= 1 && !this.pow[i]) return 'No power. Build power and connect it by road.';
+    if (L >= 1 && !this.wat[i]) return 'No water. Build water and connect it by road.';
+    const d = this.demand[['', 'r', 'c', 'i'][this.zone[i]]];
+    if (d <= 0) return 'No demand right now.';
+    if (L >= this.maxLevel(i)) {
+      const z = this.zone[i], nL = L + 1; if (nL > 5) return 'Fully grown.';
+      if (z === Z.I) { const r = IND_REQ[nL]; return this.st.milestone < r.m ? `Level ${nL} unlocks at ${MILESTONES[r.m].name}.` : 'Needs education coverage to grow.'; }
+      const r = LEVEL_REQ[nL]; return this.st.milestone < r.m ? `Level ${nL} unlocks at ${MILESTONES[r.m].name}.` : `Needs land value ${r.lv} (now ${this.lv[i]}). Add parks, schools and services.`;
+    }
+    return 'Growing.';
+  }
+
+  // ---------- time ----------
+  tick() {
+    const st = this.st;
+    st.day++;
+    if (this.dirty || st.day % 5 === 0) this.recalc();
+    this.computeDemand();
+    const ht = this.happinessTarget();
+    st.hap += (ht - st.hap) * 0.08;
+    this.growth();
+    this.hazards();
+    if (st.day % DAYS_PER_MONTH === 0) this.monthly();
+  }
+  setLevel(i, L) {
+    const z = this.zone[i], old = this.lvl[i]; if (old === L) return;
+    this.lvl[i] = L; this.version++;
+    const d = ZCAP[z][L] - ZCAP[z][old];
+    if (z === Z.R) this.tot.pop += d; else if (z === Z.C) this.tot.jc += d; else this.tot.ji += d;
+    if (L > old) this.vari[i] = (this.rand() * 255) | 0;
+    if (L === 5) this.unlockAch('lvl5');
+  }
+  growth() {
+    const zl = this.zoneList; if (!zl.length) return;
+    const n = Math.ceil(zl.length / GROW.every), dm = this.demand, hap = this.st.hap;
+    for (let k = 0; k < n; k++) {
+      const i = zl[(this.rand() * zl.length) | 0];
+      if (this.kind[i] !== K.ZONE) continue;
+      if (this.burn[i]) { continue; }
+      const z = this.zone[i], L = this.lvl[i], d = z === Z.R ? dm.r : z === Z.C ? dm.c : dm.i;
+      if (this.acc[i] < 0) { if (L > 0 && this.rand() < 0.2) this.setLevel(i, L - 1); continue; }
+      const cap = this.maxLevel(i);
+      // decline
+      let pd = 0;
+      if (d < -0.25) pd += 0.25 * -d;
+      if (L > cap) pd += 0.2;
+      if (L >= 2 && !this.pow[i]) pd += 0.2;
+      if (L >= 2 && !this.wat[i]) pd += 0.2;
+      if (z === Z.R && hap < 25) pd += 0.1;
+      if (L > 0 && pd > 0 && this.rand() < pd) { this.setLevel(i, L - 1); continue; }
+      // growth
+      if (d <= 0 || L >= cap) continue;
+      if (L === 0) { if (this.rand() < 0.25 + 0.6 * d) this.setLevel(i, 1); continue; }
+      if (!this.pow[i] || !this.wat[i]) continue;
+      if (this.rand() < (0.1 + 0.5 * d) * (0.6 + hap / 125) * GROW.up / L) this.setLevel(i, L + 1);
+    }
+  }
+  hazards() {
+    const st = this.st;
+    // rubble clears itself
+    if (st.day % 3 === 0) for (const i of this.zoneList) if (this.burn[i]) { this.burn[i] = Math.max(0, this.burn[i] - 3); if (!this.burn[i]) this.version++; }
+    if (st.milestone < 1 || this.offline) return;
+    const builtCount = this.zoneList.length;
+    const perYear = 1 + builtCount / 160;
+    if (this.rand() < perYear / 360) this.startFire();
+    const storm = this.effect('storm');
+    if (storm) for (let k = 0; k < 2; k++) this.stormHit();
+  }
+  randomBuilt() {
+    const zl = this.zoneList; if (!zl.length) return -1;
+    for (let t = 0; t < 20; t++) { const i = zl[(this.rand() * zl.length) | 0]; if (this.lvl[i] > 0 && !this.burn[i]) return i; }
+    return -1;
+  }
+  startFire() {
+    const i = this.randomBuilt(); if (i < 0) return;
+    if (this.cov.fire[i]) {
+      this.st.stats.firesOut++; if (this.st.stats.firesOut >= 10) this.unlockAch('fires');
+      this.log('A fire broke out, but the fire crew put it out fast.', 'good', i); return;
+    }
+    let burned = 0;
+    const burnAt = (j, depth) => {
+      if (this.kind[j] !== K.ZONE || this.lvl[j] === 0 || this.burn[j]) return;
+      this.setLevel(j, 0); this.burn[j] = 24; burned++;
+      if (depth >= 2) return;
+      const x = j % MAP_W, y = (j / MAP_W) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const xx = x + dx, yy = y + dy; if (!this.inb(xx, yy)) continue;
+        const jj = yy * MAP_W + xx; if (!this.cov.fire[jj] && this.rand() < 0.35) burnAt(jj, depth + 1);
+      }
+    };
+    burnAt(i, 0);
+    this.version++;
+    this.log(`A fire destroyed ${burned} building${burned > 1 ? 's' : ''}. A fire station would have saved ${burned > 1 ? 'them' : 'it'}.`, 'bad', i);
+  }
+  stormHit() {
+    const i = this.randomBuilt(); if (i < 0) return;
+    if (this.cov.fire[i] && this.rand() < 0.6) return;
+    this.setLevel(i, this.lvl[i] - 1);
+  }
+
+  monthly() {
+    const st = this.st, t = this.tot;
+    // budget
+    const lm = this.landmarks(); const mult = 1 + lm.tax;
+    const W = t.pop * 0.5, J = t.jc + t.ji; const fill = J > 0 ? Math.min(1, W / J) : 0;
+    const incR = t.pop * st.tax.r / 100 * INC.r * mult;
+    const incC = t.jc * fill * st.tax.c / 100 * INC.c * mult;
+    const incI = t.ji * fill * st.tax.i / 100 * INC.i * mult;
+    let upkeep = 0; for (const b of st.blds) upkeep += BUILDINGS[b.t].upkeep;
+    let roads = 0; for (let i = 0; i < N; i++) if (this.kind[i] === K.ROAD) roads++;
+    const roadCost = roads * ROAD_UPKEEP;
+    const interest = st.loan * 0.006;
+    const net = incR + incC + incI - upkeep - roadCost - interest;
+    st.money += net;
+    st.last = { incR, incC, incI, upkeep, roads: roadCost, interest, net, roadTiles: roads };
+    if (roads >= 500) this.unlockAch('roads');
+    // effects expire
+    for (const e of st.effects) if (e.until <= st.day && !e.done) {
+      e.done = true;
+      if (e.type === 'storm') { st.stats.storms++; this.unlockAch('storm'); this.log('The storm has passed. Time to rebuild.', 'info'); }
+    }
+    st.effects = st.effects.filter(e => e.until > st.day);
+    // milestones
+    st.stats.peakPop = Math.max(st.stats.peakPop, t.pop);
+    while (st.milestone + 1 < MILESTONES.length && t.pop >= MILESTONES[st.milestone + 1].pop) {
+      st.milestone++;
+      const m = MILESTONES[st.milestone];
+      st.plotAllow += m.plots; st.money += m.grant;
+      if (!st.mTimes) st.mTimes = {};
+      st.mTimes[st.milestone] = st.day;
+      this.log(`${st.name} is now a ${m.name}! +$${m.grant.toLocaleString()} grant${m.plots ? `, ${m.plots} new land plot${m.plots > 1 ? 's' : ''} to buy` : ''}. New buildings unlocked.`, 'milestone');
+      this.changed();
+    }
+    // history
+    st.hist.push([st.day, t.pop, Math.round(st.money), Math.round(st.hap)]);
+    if (st.hist.length > 1500) st.hist.splice(0, st.hist.length - 1500);
+    this.checkAch();
+    if (!this.offline) this.rollEvent();
+  }
+
+  // ---------- events ----------
+  addEffect(type, days) { this.st.effects.push({ type, until: this.st.day + days }); this.changed(); }
+  rollEvent() {
+    const st = this.st, pop = this.tot.pop;
+    if (st.day < 300 || st.pending || st.effects.some(e => e.until > st.day && e.type !== 'grumble')) return;
+    if (this.rand() > 0.075) return;
+    const opts = [];
+    if (pop > 40) opts.push(['storm', 3]);
+    if (pop > 100) opts.push(['festival', 3]);
+    if (pop > 200) opts.push(['heat', 2]);
+    if (pop > 300 && this.tot.rCov.park > 0.3) opts.push(['tourists', 2]);
+    if (pop > 400) opts.push(['investor', 2]);
+    opts.push(['grant', 2]);
+    if (st.milestone >= 1) opts.push(['flu', 2]);
+    if (pop > 1000) opts.push(['fireworks', 1]);
+    let tw = opts.reduce((a, o) => a + o[1], 0), r = this.rand() * tw, pick = opts[0][0];
+    for (const o of opts) { r -= o[1]; if (r <= 0) { pick = o[0]; break; } }
+    this.fireEvent(pick);
+  }
+  fireEvent(type) {
+    const st = this.st, pop = this.tot.pop;
+    switch (type) {
+      case 'storm': this.addEffect('storm', 4); this.log('⛈️ A storm is rolling through! Buildings may be damaged and wind turbines run at half power. Fire stations help crews respond.', 'bad'); break;
+      case 'festival': {
+        const cost = Math.round(Math.max(500, pop * 1.2) / 50) * 50;
+        st.pending = { type: 'festival', cost, title: 'Festival request', text: `The townsfolk want a summer festival. It costs $${cost.toLocaleString()} and lifts happiness and shop demand for two months.`, yes: `Fund it ($${cost.toLocaleString()})`, no: 'Not this year' };
+        this.log('🎪 The townsfolk are asking for a festival.', 'info'); break;
+      }
+      case 'heat': this.addEffect('heat', 30); this.log('🌡️ Heat wave! Water use is up 40% this month.', 'bad'); break;
+      case 'tourists': this.addEffect('tourists', 60); this.log('📸 Tourists love your parks! Shop demand is up for two months.', 'good'); break;
+      case 'investor': this.addEffect('investor', 90); this.log('🏗️ An investor wants to open workshops here. Workshop demand is up for three months.', 'good'); break;
+      case 'grant': { const g = Math.round((1000 + pop * 2) / 100) * 100; st.money += g; this.log(`🏦 The region sent a $${g.toLocaleString()} grant for your town.`, 'good'); break; }
+      case 'flu': {
+        if (this.tot.rCov.health >= 0.6) this.log('🤧 Flu season came and went. Your clinics kept everyone healthy.', 'good');
+        else { this.addEffect('flu', 45); this.log('🤧 Flu season hit hard. More clinics would help next time.', 'bad'); }
+        break;
+      }
+      case 'fireworks': this.addEffect('fireworks', 30); this.log('🎆 A fireworks show lit up the sky. Everyone is cheerful.', 'good'); break;
+    }
+  }
+  resolvePending(yes) {
+    const p = this.st.pending; if (!p) return;
+    this.st.pending = null;
+    if (p.type === 'festival') {
+      if (yes && this.st.money >= p.cost) {
+        this.st.money -= p.cost; this.addEffect('festival', 60); this.st.stats.festivals++; this.unlockAch('festival');
+        this.log('🎉 The festival is on! Happiness is up.', 'good');
+      } else { this.addEffect('grumble', 30); this.log('The festival was called off. A few people grumble.', 'info'); }
+    }
+  }
+
+  // ---------- achievements ----------
+  unlockAch(id) {
+    if (this.st.ach[id]) return;
+    const a = ACHIEVEMENTS.find(x => x.id === id); if (!a) return;
+    this.st.ach[id] = this.st.day || 1;
+    this.msgs.push({ text: `🏆 ${a.name}: ${a.desc}`, kind: 'ach', at: -1 });
+  }
+  checkAch() {
+    const st = this.st, t = this.tot;
+    if (t.pop > 0) this.unlockAch('home');
+    for (const m of [1, 2, 4, 5, 7, 9]) if (st.milestone >= m) this.unlockAch('m' + m);
+    if (t.pop >= 500 && this.unemp < 0.03) this.unlockAch('employ');
+    if (t.pop >= 1000 && st.hap >= 85) this.unlockAch('happy');
+    if (st.money >= 100000) this.unlockAch('rich');
+    const y = Math.floor(st.day / 360); if (y >= 10) this.unlockAch('decade'); if (y >= 50) this.unlockAch('fifty');
+    if (this.util.pD >= 1000 && !this.util.coal) this.unlockAch('green');
+    if (t.pop >= 2000) { const r = t.rCov; if (['park', 'edu', 'health', 'fire', 'police', 'transit'].every(c => r[c] >= 0.9)) this.unlockAch('served'); }
+  }
+
+  // ---------- offline catch-up ----------
+  fastForward(months) {
+    const st = this.st;
+    const before = { pop: this.tot.pop, money: st.money, day: st.day, m: st.milestone };
+    this.offline = true;
+    const days = months * DAYS_PER_MONTH;
+    for (let d = 0; d < days; d++) this.tick();
+    this.offline = false;
+    return { months, pop: this.tot.pop - before.pop, money: st.money - before.money, milestones: st.milestone - before.m };
+  }
+}
+
+export function migrate(obj) {
+  if (!obj || obj.id !== GAME_ID) throw new Error('Not a Little Town save');
+  // v1 is the first format; later versions add fields here with defaults.
+  obj.stats = Object.assign({ firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0 }, obj.stats || {});
+  obj.effects = obj.effects || []; obj.news = obj.news || []; obj.hist = obj.hist || []; obj.ach = obj.ach || {};
+  obj.tax = Object.assign({ r: 9, c: 9, i: 9 }, obj.tax || {});
+  if (obj.loan == null) obj.loan = 0;
+  return obj;
+}

@@ -1,0 +1,101 @@
+// Little Town: static game data. No DOM here; shared by the game and the headless mayor.
+export const GAME_ID = 'little-town';
+export const SAVE_KEY = 'little-town:save';
+export const SETTINGS_KEY = 'little-town:settings';
+export const SAVE_VERSION = 1;
+
+export const MAP_W = 64, MAP_H = 64, PLOT = 16, PLOTS_X = 4, PLOTS_Y = 4;
+export const DAYS_PER_MONTH = 30;
+export const DAY_MS_1X = 700; // one month = 21 s at 1x, one year = 4.2 min
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export const T = { GRASS: 0, WATER: 1, FOREST: 2, SAND: 3 };
+export const K = { EMPTY: 0, ROAD: 1, ZONE: 2, BLD: 3, PART: 4 };
+export const Z = { NONE: 0, R: 1, C: 2, I: 3 };
+export const ZNAME = ['', 'Homes', 'Shops', 'Workshops'];
+
+// Residents (R) or jobs (C, I) per development level 0..5
+export const ZCAP = { 1: [0, 4, 12, 28, 60, 110], 2: [0, 3, 8, 18, 36, 70], 3: [0, 6, 14, 28, 50, 80] };
+// Level gates. Homes and shops need land value; workshops need education from level 4.
+export const LEVEL_REQ = [null, { m: 0, lv: 0 }, { m: 1, lv: 22 }, { m: 2, lv: 38 }, { m: 4, lv: 55 }, { m: 6, lv: 70 }];
+export const IND_REQ = [null, { m: 0 }, { m: 1 }, { m: 2 }, { m: 4, edu: true }, { m: 6, edu: true }];
+
+export const COST = { road: 10, bridge: 60, zone: 5, clear: 5 };
+export const ROAD_UPKEEP = 0.25; // per tile per month
+export const INC = { r: 5, c: 6, i: 5 }; // $ per resident/job per month per 100% tax
+export const GROW = { every: 14, up: 0.5, attract0: 20, attractM: 45 }; // zone tiles checked every N days; level-up speed
+
+// Coverage kinds that feed happiness and land value
+export const COV = ['park', 'edu', 'health', 'fire', 'police', 'transit'];
+
+// Buildings players place. m = milestone index that unlocks it.
+export const BUILDINGS = {
+  wind:     { name: 'Wind Turbine', cat: 'power', size: 1, cost: 600, upkeep: 12, power: 30, m: 0, icon: '🌬️', color: '#e8eef2', desc: 'Clean power for about 30 small homes. Power travels along roads.' },
+  tower:    { name: 'Water Tower', cat: 'water', size: 1, cost: 500, upkeep: 10, water: 30, m: 0, icon: '💧', color: '#7fb8e6', desc: 'Water for about 25 small homes. Water travels along roads.' },
+  park:     { name: 'Park', cat: 'service', size: 1, cost: 150, upkeep: 3, cov: 'park', r: 3, m: 0, icon: '🌳', color: '#5fbf5a', desc: 'Raises land value and happiness nearby.' },
+  school:   { name: 'School', cat: 'service', size: 1, cost: 1400, upkeep: 40, cov: 'edu', r: 8, m: 1, icon: '🎒', color: '#f2c14e', desc: 'Education coverage. Raises land value.' },
+  clinic:   { name: 'Clinic', cat: 'service', size: 1, cost: 1200, upkeep: 35, cov: 'health', r: 8, m: 1, icon: '🩺', color: '#f4f4f4', desc: 'Health coverage. Keeps people happy and helps in flu season.' },
+  fire:     { name: 'Fire Station', cat: 'service', size: 1, cost: 1100, upkeep: 30, cov: 'fire', r: 9, m: 1, icon: '🚒', color: '#e0533d', desc: 'Puts out fires and helps after storms.' },
+  pump:     { name: 'Water Pump', cat: 'water', size: 1, cost: 1500, upkeep: 25, water: 150, m: 1, needsWater: true, icon: '🚰', color: '#4a90c9', desc: 'Lots of water. Must touch a lake or river.' },
+  police:   { name: 'Police Station', cat: 'service', size: 1, cost: 1200, upkeep: 30, cov: 'police', r: 9, m: 2, icon: '🚓', color: '#3d5a99', desc: 'Keeps crime down. Raises land value.' },
+  plaza:    { name: 'Town Plaza', cat: 'service', size: 2, cost: 1600, upkeep: 15, cov: 'park', r: 6, m: 2, icon: '⛲', color: '#cfc4a8', desc: 'A big green square. Wide park coverage.' },
+  coal:     { name: 'Coal Plant', cat: 'power', size: 2, cost: 3500, upkeep: 80, power: 400, pol: 30, m: 2, icon: '🏭', color: '#6b6b6b', desc: 'Cheap, strong power, but heavy pollution.' },
+  highschool:{ name: 'High School', cat: 'service', size: 2, cost: 6000, upkeep: 110, cov: 'edu', r: 14, m: 3, icon: '🎓', color: '#e8a93c', desc: 'Wide education coverage.' },
+  hospital: { name: 'Hospital', cat: 'service', size: 2, cost: 6500, upkeep: 120, cov: 'health', r: 14, m: 3, icon: '🏥', color: '#f7f7f7', desc: 'Wide health coverage.' },
+  bus:      { name: 'Bus Depot', cat: 'service', size: 1, cost: 3000, upkeep: 60, cov: 'transit', r: 11, m: 3, icon: '🚌', color: '#3fae9f', desc: 'Transit coverage. Raises land value and cuts traffic pollution.' },
+  solar:    { name: 'Solar Farm', cat: 'power', size: 2, cost: 6000, upkeep: 60, power: 350, m: 4, icon: '☀️', color: '#2b3e66', desc: 'Clean, strong power.' },
+  treatment:{ name: 'Water Works', cat: 'water', size: 2, cost: 8000, upkeep: 120, water: 900, m: 4, icon: '🌊', color: '#3a7cb8', desc: 'A big water plant. Works anywhere.' },
+  library:  { name: 'Library', cat: 'service', size: 1, cost: 3500, upkeep: 50, cov: 'edu', r: 10, m: 4, icon: '📚', color: '#a8744f', desc: 'Education coverage and a little happiness.', hap: 1 },
+  firehq:   { name: 'Fire HQ', cat: 'service', size: 2, cost: 8000, upkeep: 140, cov: 'fire', r: 18, m: 5, icon: '🧯', color: '#c4402d', desc: 'Wide fire coverage.' },
+  policehq: { name: 'Police HQ', cat: 'service', size: 2, cost: 8000, upkeep: 140, cov: 'police', r: 18, m: 5, icon: '👮', color: '#2c4580', desc: 'Wide police coverage.' },
+  stadium:  { name: 'Stadium', cat: 'landmark', size: 2, cost: 25000, upkeep: 200, m: 5, icon: '🏟️', color: '#d9d9d9', desc: 'Landmark. +4 happiness city-wide, shops do better.', hap: 4, cdem: 0.1 },
+  university:{ name: 'University', cat: 'service', size: 2, cost: 30000, upkeep: 280, cov: 'edu', r: 22, m: 6, icon: '🏛️', color: '#b89a6a', desc: 'Huge education coverage. Landmark: +2 happiness.', hap: 2 },
+  metro:    { name: 'Metro Station', cat: 'service', size: 1, cost: 9000, upkeep: 120, cov: 'transit', r: 16, m: 6, icon: '🚇', color: '#7d4fbf', desc: 'Wide transit coverage.' },
+  airport:  { name: 'Airport', cat: 'landmark', size: 2, cost: 60000, upkeep: 450, m: 7, icon: '✈️', color: '#c8ccd2', desc: 'Landmark. Boosts shop and workshop demand.', cdem: 0.15, idem: 0.2, hap: 1 },
+  fusion:   { name: 'Fusion Plant', cat: 'power', size: 2, cost: 40000, upkeep: 350, power: 3000, m: 7, icon: '⚛️', color: '#8fd6ff', desc: 'Enormous clean power.' },
+  monument: { name: 'Sky Spire', cat: 'landmark', size: 2, cost: 90000, upkeep: 300, m: 7, icon: '🗼', color: '#e6d27a', desc: 'Landmark. +5 happiness city-wide.', hap: 5 },
+  cityhall: { name: 'Grand Hall', cat: 'landmark', size: 2, cost: 150000, upkeep: 400, m: 8, icon: '🏰', color: '#f0e6d2', desc: 'Landmark. +6 happiness and +10% tax income.', hap: 6, taxBoost: 0.1 },
+};
+export const BUILDING_ORDER = Object.keys(BUILDINGS);
+
+export const MILESTONES = [
+  { name: 'Hamlet', pop: 0, plots: 0, grant: 0 },
+  { name: 'Village', pop: 150, plots: 1, grant: 3000 },
+  { name: 'Town', pop: 600, plots: 1, grant: 5000 },
+  { name: 'Large Town', pop: 1500, plots: 2, grant: 8000 },
+  { name: 'Small City', pop: 3500, plots: 2, grant: 12000 },
+  { name: 'City', pop: 7000, plots: 2, grant: 20000 },
+  { name: 'Large City', pop: 12000, plots: 2, grant: 30000 },
+  { name: 'Metropolis', pop: 19000, plots: 2, grant: 50000 },
+  { name: 'Capital', pop: 28000, plots: 2, grant: 80000 },
+  { name: 'Grand Capital', pop: 40000, plots: 0, grant: 150000 },
+];
+
+export function plotPrice(owned) { return Math.round(6000 * Math.pow(1.45, Math.max(0, owned - 2)) / 100) * 100; }
+
+export const ACHIEVEMENTS = [
+  { id: 'road', name: 'Groundbreaking', desc: 'Build your first road.' },
+  { id: 'home', name: 'Welcome Home', desc: 'Your first residents move in.' },
+  { id: 'm1', name: 'Village Green', desc: 'Reach Village.' },
+  { id: 'm2', name: 'On the Map', desc: 'Reach Town.' },
+  { id: 'm4', name: 'Skyline', desc: 'Reach Small City.' },
+  { id: 'm5', name: 'City Lights', desc: 'Reach City.' },
+  { id: 'm7', name: 'Metropolis', desc: 'Reach Metropolis.' },
+  { id: 'm9', name: 'Grand Capital', desc: 'Reach the final milestone.' },
+  { id: 'employ', name: 'Everyone Works', desc: 'Unemployment under 3% with 500+ people.' },
+  { id: 'happy', name: 'Sunny Disposition', desc: 'Happiness 85+ with 1,000+ people.' },
+  { id: 'rich', name: 'Deep Pockets', desc: 'Hold $100,000.' },
+  { id: 'land', name: 'Land Baron', desc: 'Own all 16 plots of land.' },
+  { id: 'storm', name: 'Weathered', desc: 'Get through a storm.' },
+  { id: 'festival', name: 'Party Planner', desc: 'Hold a festival.' },
+  { id: 'decade', name: 'Ten Years On', desc: 'Serve as mayor for 10 years.' },
+  { id: 'fifty', name: 'Half a Century', desc: 'Serve as mayor for 50 years.' },
+  { id: 'lvl5', name: 'Tall Order', desc: 'Grow a level 5 building.' },
+  { id: 'stadium', name: 'Game Day', desc: 'Build a Stadium.' },
+  { id: 'green', name: 'Clean Grid', desc: 'Run 1,000+ power demand with no coal.' },
+  { id: 'served', name: 'Well Served', desc: 'Every service covers 90% of homes, with 2,000+ people.' },
+  { id: 'bridge', name: 'Over Troubled Water', desc: 'Build a bridge.' },
+  { id: 'roads', name: 'Road Warrior', desc: 'Own 500 road tiles.' },
+  { id: 'fires', name: 'Brave Crews', desc: 'Put out 10 fires.' },
+  { id: 'spire', name: 'Reach for the Sky', desc: 'Build the Sky Spire.' },
+];
