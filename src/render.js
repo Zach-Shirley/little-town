@@ -55,7 +55,7 @@ export class Renderer {
   tileSig(i) {
     const s = this.sim;
     const k = s.kind[i];
-    let v = s.terrain[i] | (k << 3) | (s.zone[i] << 6) | (s.lvl[i] << 8) | ((s.burn[i] ? 1 : 0) << 11) | (s.vari[i] << 12);
+    let v = s.terrain[i] | (k << 3) | (s.zone[i] << 6) | (s.lvl[i] << 8) | ((s.burn[i] ? 1 : 0) << 11) | (s.vari[i] << 12) | (s.pow[i] << 20);
     if (k === K.ROAD) { const x = i % MAP_W, y = (i / MAP_W) | 0; let m = 0;
       if (x > 0 && s.kind[i - 1] === K.ROAD) m |= 1; if (x < MAP_W - 1 && s.kind[i + 1] === K.ROAD) m |= 2;
       if (y > 0 && s.kind[i - MAP_W] === K.ROAD) m |= 4; if (y < MAP_H - 1 && s.kind[i + MAP_W] === K.ROAD) m |= 8; v = v * 32 + m * 2 + s.rlv[i]; }
@@ -72,7 +72,7 @@ export class Renderer {
       h = (Math.imul(h, 31) + s.st.plots[Math.floor(cy * CH / PLOT) * PLOTS_X + Math.floor(cx * CH / PLOT)]) | 0;
       const sig = h + ':' + this.bucket;
       const n = cy * NCX + cx;
-      if (sig !== this.sigs[n]) { this.sigs[n] = sig; this.chunks[n] = null; }
+      if (sig !== this.sigs[n]) { this.sigs[n] = sig; this.chunks[n] = null; if (this.lights) this.lights[n] = null; }
     }
   }
   drawChunk(n) {
@@ -313,12 +313,76 @@ export class Renderer {
     const tx0 = Math.max(0, Math.floor(v0.x / TILE) - 1), tx1 = Math.min(MAP_W - 1, Math.ceil(v1.x / TILE));
     const ty0 = Math.max(0, Math.floor(v0.y / TILE) - 1), ty1 = Math.min(MAP_H - 1, Math.ceil(v1.y / TILE) + 1);
     this.view = { tx0, tx1, ty0, ty1 };
+    this.drawNight(ctx);
     this.drawPlotBorders(ctx);
     if (this.overlay) this.drawOverlay(ctx);
     this.drawLife(ctx, dt, speed);
     this.drawStatus(ctx);
     this.drawPreview(ctx);
     this.drawWeather(ctx, dt, speed);
+  }
+  // ---------- day and night ----------
+  // One cycle per game month. dark: 0 at noon, 1 at midnight.
+  nightLevel() {
+    if (this.dayNight === false) return 0;
+    const p = ((this.sim.st.day + (this.dayFrac || 0)) % 30) / 30; // 0 = midnight
+    return Math.max(0, Math.min(1, (Math.cos(p * Math.PI * 2) - 0.3) / 0.55));
+  }
+  makeGlow() {
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,220,150,0.95)'); gr.addColorStop(0.35, 'rgba(255,190,110,0.45)'); gr.addColorStop(1, 'rgba(255,170,80,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return c;
+  }
+  drawNight(ctx) {
+    const dark = this.nightLevel(); this.dark = dark;
+    if (!this.glow) this.glow = this.makeGlow();
+    if (dark <= 0.02) return;
+    const s = this.sim, { tx0, tx1, ty0, ty1 } = this.view;
+    // sky tint over the world: warm at dusk, deep blue at night
+    ctx.fillStyle = `rgba(${Math.round(40 + 60 * (1 - dark))},${Math.round(40 + 10 * (1 - dark))},${Math.round(90 - 10 * (1 - dark))},${(dark * 0.55).toFixed(3)})`;
+    ctx.fillRect(tx0 * TILE, ty0 * TILE - TILE * 2, (tx1 - tx0 + 1) * TILE, (ty1 - ty0 + 3) * TILE);
+    if (dark < 0.3) return;
+    const a = Math.min(1, (dark - 0.3) * 2.2);
+    this.lights = this.lights || new Array(NCX * NCY).fill(null);
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a;
+    const cx0 = Math.max(0, Math.floor(tx0 / CH)), cx1 = Math.min(NCX - 1, Math.floor(tx1 / CH));
+    const cy0 = Math.max(0, Math.floor(ty0 / CH)), cy1 = Math.min(NCY - 1, Math.floor(ty1 / CH));
+    let made = 0;
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+      const n = cy * NCX + cx;
+      if (!this.lights[n] && made < 4) { this.lights[n] = this.drawLightChunk(n); made++; }
+      if (this.lights[n]) ctx.drawImage(this.lights[n], cx * CH * TILE, cy * CH * TILE - PAD * TILE, CH * TILE, (CH + PAD) * TILE);
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+  // lit windows, shop glow and streetlights for one chunk, drawn once and reused every night
+  drawLightChunk(n) {
+    const cx = n % NCX, cy = Math.floor(n / NCX), sc = Math.min(1, this.bucket), S = TILE * sc;
+    const c = document.createElement('canvas'); c.width = Math.ceil(CH * S); c.height = Math.ceil((CH + PAD) * S);
+    const g = c.getContext('2d'); g.setTransform(sc, 0, 0, sc, -cx * CH * TILE * sc, (PAD - cy * CH) * TILE * sc);
+    g.globalCompositeOperation = 'lighter';
+    const s = this.sim;
+    for (let y = cy * CH; y < cy * CH + CH; y++) for (let x = cx * CH; x < cx * CH + CH; x++) {
+      const i = y * MAP_W + x, k = s.kind[i];
+      if (k === K.ROAD) {
+        if ((x + y) % 2) continue; // streetlights on every other tile, alternating sides
+        g.globalAlpha = 0.55; g.drawImage(this.glow, x * TILE + ((x + y) % 4 ? 2 : 18), y * TILE + ((x + y) % 4 ? 2 : 18), 14, 14);
+      } else if (k === K.ZONE && s.lvl[i] > 0 && s.pow[i] && !s.burn[i]) {
+        const L = s.lvl[i], z = s.zone[i], v = s.vari[i];
+        const hh = z === 1 ? [0, 6, 9, 14, 22, 34][L] : z === 2 ? [0, 7, 10, 16, 26, 38][L] : [0, 7, 10, 13, 16, 20][L];
+        g.globalAlpha = 0.9; g.fillStyle = z === 2 ? '#bfe4ff' : z === 3 ? '#ffd27a' : '#ffd98a';
+        for (let q = 0; q < Math.min(6, L + 1); q++) {
+          if (hash(i, q + 40) < 0.3) continue;
+          g.fillRect(x * TILE + 7 + hash(i, q + 7) * 16, y * TILE + TILE - 7 - hash(i, q + 3) * Math.max(3, hh - 2), 2.6, 2.6);
+        }
+        if (v % 3 === 0 || z === 2) { g.globalAlpha = z === 2 ? 0.5 : 0.3; g.drawImage(this.glow, x * TILE + 4, y * TILE + 6, 24, 24); }
+      } else if (k === K.BLD && s.pow[i]) {
+        const b = s.st.blds[s.bidx[i]]; const sz = b ? BUILDINGS[b.t].size : 1;
+        g.globalAlpha = 0.6; g.drawImage(this.glow, x * TILE, y * TILE, sz * TILE, sz * TILE);
+      }
+    }
+    return c;
   }
   drawPlotBorders(ctx) {
     const s = this.sim;
@@ -401,6 +465,7 @@ export class Renderer {
       const i = this.randomRoad(); if (i >= 0 && Math.random() < 0.25 + s.cong[i]) this.cars.push({ a: i, b: i, t: 1, col: ['#e94f4f', '#f6f6f6', '#4f8de9', '#f2c14e', '#4fd18b', '#333a44'][(Math.random() * 6) | 0], life: 40 + Math.random() * 60 });
     }
     if (this.cars.length > want + 5) this.cars.length = want;
+    const heads = [];
     for (let k = this.cars.length - 1; k >= 0; k--) {
       const car = this.cars[k];
       car.t += run * 2.2 / (1 + Math.max(0, s.cong[car.b] - 0.5) * 2); car.life -= run;
@@ -416,6 +481,12 @@ export class Renderer {
       const x = (ax + dx * car.t) * TILE + TILE / 2 - dy * 4, y = (ay + dy * car.t) * TILE + TILE / 2 + dx * 4;
       ctx.fillStyle = car.col;
       if (dx) ctx.fillRect(x - 4, y - 2, 8, 4.5); else ctx.fillRect(x - 2.2, y - 4, 4.5, 8);
+      if (this.dark > 0.35) heads.push(x + dx * 7 - 6, y + dy * 7 - 6);
+    }
+    if (heads.length) { // headlights, one blend pass
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, (this.dark - 0.35) * 2.5) * 0.8;
+      for (let k = 0; k < heads.length; k += 2) ctx.drawImage(this.glow, heads[k], heads[k + 1], 12, 12);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     }
     // smoke
     if (speed > 0 && Math.random() < 0.5) {

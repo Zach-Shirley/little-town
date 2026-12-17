@@ -29,7 +29,7 @@ function townName() {
 let sim, R, speed = 1, prevSpeed = 1, acc = 0, lastT = performance.now();
 let tool = { id: 'inspect' };
 let trayOpen = null, overlay = null, infoTile = -1;
-let settings = { muted: false };
+let settings = { muted: false, dayNight: true };
 try { settings = Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) { /* ignore */ }
 setMuted(!!settings.muted);
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ } }
@@ -458,9 +458,10 @@ function drawChart(cv) {
 function menuPanel() {
   const st = sim.st;
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
-    <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-new">🆕 New town</button></div>
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.2.</p>`);
+    <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-new">🆕 New town</button></div>
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.3.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
+  $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   $('mn-stats').onclick = () => { $('modal').hidden = true; statsPanel(); };
   $('mn-help').onclick = () => { $('modal').hidden = true; helpPanel(); };
   $('mn-ren').onclick = () => {
@@ -588,6 +589,7 @@ function loop(now) {
   const mo = Math.floor(sim.st.day / DAYS_PER_MONTH);
   if (mo !== lastMonth) { lastMonth = mo; refreshTutorial(); if (sim.st.last && sim.st.last.net > 0 && sim.st.day > 0) sfx.coin(); }
   if (now - lastSave > 15000) { save(); lastSave = now; }
+  R.dayFrac = acc / DAY_MS_1X; R.dayNight = settings.dayNight !== false;
   R.frame(dt, speed);
   updateHud();
   requestAnimationFrame(loop);
