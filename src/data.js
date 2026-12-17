@@ -22,7 +22,7 @@ export const IND_REQ = [null, { m: 0 }, { m: 1 }, { m: 2 }, { m: 4, edu: true },
 
 export const COST = { road: 10, bridge: 60, zone: 5, clear: 5 };
 export const ROAD_UPKEEP = 0.25; // per tile per month
-export const INC = { r: 5, c: 6, i: 5 }; // $ per resident/job per month per 100% tax
+export const INC = { r: 6, c: 6, i: 5 }; // $ per resident/job per month per 100% tax
 export const GROW = { every: 14, up: 0.5, attract0: 20, attractM: 45 }; // zone tiles checked every N days; level-up speed
 
 // Coverage kinds that feed happiness and land value
@@ -71,7 +71,7 @@ export const MILESTONES = [
   { name: 'Grand Capital', pop: 40000, plots: 0, grant: 150000 },
 ];
 
-export function plotPrice(owned) { return Math.round(6000 * Math.pow(1.45, Math.max(0, owned - 2)) / 100) * 100; }
+export function plotPrice(owned) { return Math.round(6000 * Math.pow(1.3, Math.max(0, owned - 2)) / 100) * 100; }
 
 export const ACHIEVEMENTS = [
   { id: 'road', name: 'Groundbreaking', desc: 'Build your first road.' },

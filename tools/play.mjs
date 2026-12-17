@@ -6,14 +6,15 @@ const require = createRequire('C:/Users/Owner/AppData/Roaming/npm/node_modules/'
 const { chromium } = require('playwright');
 const mode = process.argv[2] || 'desktop', out = process.argv[3] || '.', prefix = process.argv[4] || '/';
 const port = 5741 + (mode === 'mobile' ? 1 : 0);
-const srv = await serve(port, prefix);
+const live = prefix.startsWith('http');
+const srv = live ? { close() {} } : await serve(port, prefix);
 const browser = await chromium.launch({ args: ['--mute-audio'] });
 const ctx = await browser.newContext(mode === 'mobile' ? { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: { width: 1366, height: 820 } });
 const page = await ctx.newPage();
 const errors = [];
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', e => errors.push(String(e)));
-await page.goto(`http://127.0.0.1:${port}${prefix}`);
+await page.goto(live ? prefix : `http://127.0.0.1:${port}${prefix}`);
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/${mode}-0-welcome.png` });
 await page.click('#wl-go');
