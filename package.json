@@ -1,1 +1,1 @@
-{"name":"little-town","private":true,"version":"1.5.0","type":"module","scripts":{"mayor":"node tools/mayor.mjs"}}
+{"name":"little-town","private":true,"version":"1.6.0","type":"module","scripts":{"mayor":"node tools/mayor.mjs"}}

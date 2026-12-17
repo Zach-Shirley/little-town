@@ -10,7 +10,7 @@ A compact city-building sim for the browser. Lay roads, zone homes, shops and wo
 - Storms, festivals, heat waves, flu seasons and tourists keep things lively.
 - Four challenge scenarios (Shoestring, Boomtown, Green Valley, Stormy Shores): reach a milestone before the deadline, with your best times kept.
 - Disasters need a response: fires spread until a station covers them or you send crews, floods hit river and lake shores unless you sandbag, and earthquakes knock out facilities until you repair them. They can be turned off in the menu.
-- Traffic and avenue upgrades, plus a day and night cycle with lit windows and streetlights.
+- Traffic and avenue upgrades, a day and night cycle with lit windows and streetlights, and several looks per building level (row houses, roof gardens, glass towers, silos, solar roofs), mixed woodland and four kinds of park.
 - Pause, 1x, 2x and 3x speeds. Saves in your browser, with capped catch-up while you are away.
 - Works with mouse and keyboard or touch (drag to build, two fingers to pan and zoom).
 

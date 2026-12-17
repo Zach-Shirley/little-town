@@ -97,7 +97,8 @@ export class Renderer {
     // locked land
     for (let py = 0; py < CH; py += PLOT) for (let px = 0; px < CH; px += PLOT) {
       const p = Math.floor((cy * CH + py) / PLOT) * PLOTS_X + Math.floor((cx * CH + px) / PLOT);
-      if (!s.st.plots[p]) { g.fillStyle = 'rgba(30,38,52,0.42)'; g.fillRect(px * TILE, py * TILE - PAD * TILE, Math.min(PLOT, CH) * TILE, Math.min(PLOT, CH) * TILE + PAD * TILE); }
+      // darken locked land, but not the padding above it, which overlaps the row of tiles above
+      if (!s.st.plots[p]) { g.fillStyle = 'rgba(30,38,52,0.42)'; g.fillRect(px * TILE, py * TILE, Math.min(PLOT, CH) * TILE, Math.min(PLOT, CH) * TILE); }
     }
     this.chunks[n] = c;
   }
@@ -117,6 +118,7 @@ export class Renderer {
       g.fillStyle = t === T.SAND ? (h < 0.5 ? '#e9d9a6' : '#e4d39e') : GRASS[(h * 4) | 0];
       g.fillRect(px, py, TILE, TILE);
       if (t !== T.SAND && h > 0.6) { g.fillStyle = 'rgba(60,120,50,0.25)'; g.fillRect(px + hash(i, 3) * 26, py + hash(i, 4) * 26, 3, 3); }
+      if (t === T.GRASS && k === K.EMPTY && h > 0.955) { g.fillStyle = h > 0.98 ? '#f2c94c' : '#f3f0e6'; for (let q = 0; q < 3; q++) g.fillRect(px + 6 + hash(i, q + 50) * 20, py + 6 + hash(i, q + 60) * 20, 2, 2); }
     }
     if (k === K.ROAD) this.drawRoad(g, i, x, y, px, py, t === T.WATER);
     else if (k === K.ZONE) {
@@ -184,46 +186,113 @@ export class Renderer {
     if (opts.ridge) { g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x, y - h + d / 2, w, d / 2); g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x, y - h + d / 2 - 1, w, 1.5); }
     if (opts.flat) { g.strokeStyle = 'rgba(0,0,0,0.15)'; g.lineWidth = 1; g.strokeRect(x + 1.5, y - h + 1.5, w - 3, d - 3); }
   }
+  // Each zone and level has a few looks, picked from the tile's variety byte, so streets do not repeat.
   drawZoneBuilding(g, i, px, py) {
-    const s = this.sim, z = s.zone[i], L = s.lvl[i], v = s.vari[i], h1 = (v % 7) / 7, h2 = ((v >> 3) % 5) / 5;
+    const s = this.sim, z = s.zone[i], L = s.lvl[i], v = s.vari[i], h1 = (v % 7) / 7, kind = (v >> 4) % 4;
+    const wallR = WALL_R[v % 5], roofR = ROOF_R[(v >> 2) % 6];
     if (z === Z.R) {
-      if (L <= 2) {
-        const w = L === 1 ? 16 : 22, d = L === 1 ? 13 : 17, hh = L === 1 ? 6 : 9;
-        const x = px + (TILE - w) / 2 + (h1 - 0.5) * 4, y = py + (TILE - d) / 2 + 2;
+      if (L === 1) {
         g.fillStyle = '#6dbb55'; g.fillRect(px + 3, py + TILE - 7, 5, 4); // hedge
-        this.box(g, x, y, w, d, hh, WALL_R[v % 5], ROOF_R[(v >> 2) % 6], { ridge: true });
-        g.fillStyle = '#5a4636'; g.fillRect(x + w / 2 - 2, y + d - 5, 4, 5); // door
+        if (kind === 0) { // two cottages
+          this.box(g, px + 3, py + 10, 11, 11, 6, wallR, roofR, { ridge: true });
+          this.box(g, px + 17, py + 13, 12, 11, 6, WALL_R[(v + 2) % 5], ROOF_R[((v >> 2) + 3) % 6], { ridge: true });
+          return;
+        }
+        const x = px + 8 + (h1 - 0.5) * 4, y = py + 11;
+        this.box(g, x, y, 16, 13, 6, wallR, roofR, { ridge: true });
+        g.fillStyle = '#5a4636'; g.fillRect(x + 6, y + 8, 4, 5);
+        if (kind === 1) this.tree(g, px + 26, py + 7, 4, (v >> 1) % 4);
+        if (kind === 2) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(px + 2, py + TILE - 3, TILE - 4, 1.5); for (let q = 2; q < TILE - 2; q += 4) g.fillRect(px + q, py + TILE - 5, 1, 3.5); }
+        if (kind === 3) { g.fillStyle = '#e9d27a'; g.fillRect(px + 24, py + 22, 2, 2); g.fillStyle = '#e07a8a'; g.fillRect(px + 26, py + 25, 2, 2); g.fillRect(px + 22, py + 26, 2, 2); }
+      } else if (L === 2) {
+        const x = px + 3, y = py + 8;
+        if (kind === 1) { g.fillStyle = '#5ec2e8'; g.fillRect(px + 20, py + 21, 9, 7); g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(px + 21, py + 22, 7, 1.5); } // pool
+        this.box(g, x, y, kind === 1 ? 17 : 20, 15, 9, wallR, roofR, { ridge: true });
+        if (kind === 0) this.box(g, px + 23, py + 15, 7, 9, 5, shade(wallR, -0.08), '#8f969e', { flat: true }); // garage
+        else if (kind === 2) this.tree(g, px + 26, py + 22, 4.5, (v >> 1) % 4);
+        else if (kind === 3) this.box(g, px + 18, py + 17, 10, 9, 6, wallR, roofR, { ridge: true }); // L-shaped wing
+        g.fillStyle = '#5a4636'; g.fillRect(x + 7, y + 10, 4, 5);
       } else if (L === 3) {
-        this.box(g, px + 4, py + 6, 24, 20, 14, WALL_R[v % 5], ROOF_R[(v >> 2) % 6], { ridge: true, windows: 'rgba(80,110,150,0.6)' });
+        if (kind <= 1) { // row houses with their own roofs
+          for (let q = 0; q < 3; q++) this.box(g, px + 3 + q * 8.7, py + 8 + (q % 2), 8.7, 18, 13, WALL_R[(v + q) % 5], ROOF_R[((v >> 2) + q * 2) % 6], { ridge: true, windows: 'rgba(80,110,150,0.6)' });
+        } else {
+          this.box(g, px + 4, py + 6, 24, 20, 14, wallR, shade(roofR, 0.1), { flat: true, windows: 'rgba(80,110,150,0.6)' });
+          g.fillStyle = 'rgba(255,255,255,0.55)'; for (let q = 0; q < 3; q++) g.fillRect(px + 4, py + 26 - 14 + q * 4.5, 24, 1); // balconies
+        }
       } else {
-        const hh = L === 4 ? 22 : 34, col = ['#e6dccb', '#d5dde6', '#e9d3c3', '#cfd9cf'][v % 4];
-        this.box(g, px + 3, py + 4, 26, 24, hh, shade(col, -0.12), col, { flat: true, windows: 'rgba(90,130,180,0.75)' });
-        g.fillStyle = '#9aa3ad'; g.fillRect(px + 8, py + 8 - hh, 6, 5);
+        const col = ['#e6dccb', '#d5dde6', '#e9d3c3', '#cfd9cf'][v % 4], win = 'rgba(90,130,180,0.75)';
+        if (L === 4) {
+          if (kind === 1) { // two slim blocks
+            this.box(g, px + 3, py + 5, 12, 22, 22, shade(col, -0.12), col, { flat: true, windows: win });
+            this.box(g, px + 17, py + 7, 12, 21, 18, shade(col, -0.18), shade(col, -0.05), { flat: true, windows: win });
+          } else {
+            this.box(g, px + 3, py + 4, 26, 24, 22, shade(col, -0.12), col, { flat: true, windows: win });
+            if (kind === 0) { g.fillStyle = '#7cbf68'; g.fillRect(px + 6, py - 15, 20, 16); g.fillStyle = '#5aa05a'; g.fillRect(px + 8, py - 13, 4, 4); g.fillRect(px + 19, py - 9, 4, 4); } // roof garden
+            else { g.fillStyle = '#9aa3ad'; g.fillRect(px + 8, py - 14, 6, 5); g.fillRect(px + 18, py - 10, 5, 4); } // plant room
+          }
+        } else if (kind === 0) { // stepped tower
+          this.box(g, px + 3, py + 6, 26, 22, 16, shade(col, -0.12), col, { flat: true, windows: win });
+          this.box(g, px + 7, py + 4, 18, 16, 32, shade(col, -0.2), shade(col, 0.06), { flat: true, windows: win });
+          g.fillStyle = '#c9a54a'; g.fillRect(px + 14, py - 32, 4, 4);
+        } else if (kind === 1) { // slim tower and helipad
+          this.box(g, px + 5, py + 4, 22, 23, 36, shade(col, -0.15), '#7d848c', { flat: true, windows: win });
+          g.strokeStyle = '#f2f2f2'; g.lineWidth = 1.2; g.beginPath(); g.arc(px + 16, py - 20, 6.5, 0, 7); g.stroke();
+          g.fillStyle = '#f2f2f2'; g.fillRect(px + 13.5, py - 23, 1.2, 6); g.fillRect(px + 17.5, py - 23, 1.2, 6); g.fillRect(px + 13.5, py - 20.6, 5, 1.2);
+        } else {
+          this.box(g, px + 3, py + 4, 26, 24, 34, shade(col, -0.12), col, { flat: true, windows: win });
+          g.fillStyle = '#8a6b4f'; g.fillRect(px + 7, py - 27, 6, 6); g.fillStyle = '#6b513b'; g.fillRect(px + 7, py - 27, 6, 1.5); // water tank
+        }
       }
     } else if (z === Z.C) {
       if (L <= 2) {
         const w = L === 1 ? 20 : 26, d = L === 1 ? 14 : 18, hh = L === 1 ? 7 : 10;
-        const x = px + (TILE - w) / 2, y = py + (TILE - d) / 2 + 1;
+        const x = px + (TILE - w) / 2, y = py + (TILE - d) / 2 - (kind === 3 ? 3 : -1);
         this.box(g, x, y, w, d, hh, '#eef0f2', ['#d9dde3', '#e8e1d5', '#d3dbe6'][v % 3], { flat: true });
         g.fillStyle = AWN[v % 5]; g.fillRect(x - 1, y + d - hh, w + 2, 3);
         g.fillStyle = 'rgba(255,255,255,0.5)'; for (let q = 0; q < w; q += 6) g.fillRect(x + q, y + d - hh, 3, 3);
         g.fillStyle = 'rgba(90,140,190,0.8)'; g.fillRect(x + 3, y + d - hh + 4, w - 6, Math.max(2, hh - 5));
+        if (kind === 3) for (let q = 0; q < 3; q++) { g.fillStyle = AWN[(v + q + 1) % 5]; g.beginPath(); g.arc(px + 8 + q * 8, py + TILE - 4, 3, 0, 7); g.fill(); } // café umbrellas
+        else if (L === 2 && kind === 1) { g.fillStyle = AWN[(v + 2) % 5]; g.fillRect(x + w / 2 - 6, y - hh + 3, 12, 5); g.fillStyle = '#fff'; g.fillRect(x + w / 2 - 4, y - hh + 5, 8, 1); } // roof sign
+      } else if (L === 3) {
+        const col = ['#c9b8a0', '#b8c2cc', '#d0c0b0', '#a9b8c6'][v % 4];
+        this.box(g, px + 4, py + 4, 24, 24, 16, shade(col, -0.2), col, { flat: true });
+        g.fillStyle = 'rgba(120,170,220,0.85)'; for (let r = 0; r < 3; r++) g.fillRect(px + 5, py + 28 - 16 + 2 + r * 4.6, 22, 2.4); // ribbon windows
+        if (kind === 2) { g.fillStyle = AWN[v % 5]; g.fillRect(px + 4, py + 25, 24, 3); }
       } else {
-        const hh = [0, 0, 0, 16, 26, 38][L], glass = ['#6fa3d8', '#7cc0c9', '#8296d6', '#5f8fbf'][v % 4];
-        this.box(g, px + 4, py + 4, 24, 24, hh, shade(glass, -0.25), shade(glass, 0.25), { flat: true, windows: 'rgba(220,240,255,0.55)' });
-        if (L >= 4) { g.fillStyle = '#e05a4f'; g.fillRect(px + 15, py + 2 - hh, 2, 4); }
+        const hh = L === 4 ? 26 : 38, glass = ['#6fa3d8', '#7cc0c9', '#8296d6', '#5f8fbf'][v % 4];
+        if (kind === 0) { // setback tower
+          this.box(g, px + 3, py + 5, 26, 23, Math.round(hh * 0.45), shade(glass, -0.25), shade(glass, 0.2), { flat: true, windows: 'rgba(220,240,255,0.55)' });
+          this.box(g, px + 8, py + 4, 16, 18, hh, shade(glass, -0.3), shade(glass, 0.3), { flat: true, windows: 'rgba(220,240,255,0.55)' });
+        } else if (kind === 1) { // twin glass towers
+          this.box(g, px + 3, py + 4, 12, 23, hh, shade(glass, -0.25), shade(glass, 0.25), { flat: true, windows: 'rgba(220,240,255,0.55)' });
+          this.box(g, px + 17, py + 6, 12, 22, Math.round(hh * 0.8), shade(glass, -0.32), shade(glass, 0.15), { flat: true, windows: 'rgba(220,240,255,0.55)' });
+        } else {
+          this.box(g, px + 4, py + 4, 24, 24, hh, shade(glass, -0.25), shade(glass, 0.25), { flat: true, windows: 'rgba(220,240,255,0.55)' });
+          if (kind === 2) { g.fillStyle = '#b9c2cc'; g.fillRect(px + 15, py + 4 - hh - 8, 2, 9); g.fillStyle = '#e05a4f'; g.fillRect(px + 15, py + 4 - hh - 9, 2, 2); } // spire
+          else { g.fillStyle = '#e05a4f'; g.fillRect(px + 9, py + 8 - hh, 14, 4); g.fillStyle = '#fff'; g.fillRect(px + 11, py + 9.5 - hh, 10, 1); } // rooftop logo
+        }
       }
     } else {
-      const hh = [0, 7, 10, 13, 16, 20][L], w = L <= 2 ? 22 : 26, d = L <= 2 ? 18 : 22;
-      const x = px + (TILE - w) / 2, y = py + (TILE - d) / 2 + 1;
+      const hh = [0, 7, 10, 13, 16, 20][L];
       g.fillStyle = '#8c7b62'; g.fillRect(px + 3, py + TILE - 8, 6, 5); // crates
+      if (L <= 3 && kind === 1) { // silos and a shed
+        this.box(g, px + 3, py + 12, 15, 14, hh, shade('#b5a28a', -0.18), '#b5a28a', {});
+        for (const [sx, sy] of [[23, 12], [23, 23]]) { g.fillStyle = 'rgba(0,0,0,0.18)'; g.beginPath(); g.arc(px + sx + 2, py + sy + 2, 5, 0, 7); g.fill(); g.fillStyle = '#c9ced3'; g.fillRect(px + sx - 5, py + sy - hh, 10, hh); g.beginPath(); g.arc(px + sx, py + sy - hh, 5, 0, 7); g.fillStyle = '#e3e7ea'; g.fill(); }
+        g.fillStyle = '#7a6f66'; g.fillRect(px + 12, py + 6 - hh, 3, 7);
+        return;
+      }
+      const w = L <= 2 ? 22 : 26, d = L <= 2 ? 18 : 22;
+      const x = px + (TILE - w) / 2, y = py + (TILE - d) / 2 + 1;
       const wall = L >= 4 ? '#c7ccd3' : ['#b5a28a', '#a7a39c', '#b79a7f'][v % 3];
       this.box(g, x, y, w, d, hh, shade(wall, -0.18), wall, {});
-      // sawtooth roof
-      g.fillStyle = L >= 4 ? 'rgba(120,180,220,0.7)' : 'rgba(0,0,0,0.16)';
-      for (let q = 0; q < w - 2; q += 6) g.fillRect(x + q + 1, y - hh + 2, 3, d - 4);
-      // chimney
-      g.fillStyle = '#7a6f66'; g.fillRect(x + w - 6, y - hh - 6, 4, 8);
+      if (L >= 4 && kind % 2 === 0) { // clean tech: solar roof
+        for (let q = 0; q < w - 4; q += 7) for (let r = 0; r < d - 4; r += 6) { g.fillStyle = '#2b3e66'; g.fillRect(x + 2 + q, y - hh + 2 + r, 6, 5); g.fillStyle = 'rgba(160,200,255,0.4)'; g.fillRect(x + 2 + q, y - hh + 2 + r, 6, 1.5); }
+      } else {
+        g.fillStyle = L >= 4 ? 'rgba(120,180,220,0.7)' : 'rgba(0,0,0,0.16)';
+        for (let q = 0; q < w - 2; q += 6) g.fillRect(x + q + 1, y - hh + 2, 3, d - 4);
+      }
+      if (L === 3 && kind >= 2) { g.fillStyle = '#5b6470'; for (let q = 0; q < 3; q++) g.fillRect(x + 3 + q * 8, y + d - 5, 5, 5); } // loading bays
+      if (L < 4) { g.fillStyle = '#7a6f66'; g.fillRect(x + w - 6, y - hh - 6, 4, 8); } // chimney
     }
   }
   drawService(g, i, px, py) {
@@ -231,10 +300,30 @@ export class Renderer {
     const d = BUILDINGS[b.t], S = d.size * TILE;
     if (b.t === 'park' || b.t === 'plaza') {
       g.fillStyle = '#7cc96a'; g.fillRect(px + 1, py + 1, S - 2, S - 2);
-      g.fillStyle = '#e4dcc4'; g.fillRect(px + S / 2 - 2, py + 2, 4, S - 4); g.fillRect(px + 2, py + S / 2 - 2, S - 4, 4);
-      if (b.t === 'plaza') { g.fillStyle = '#d8d0b8'; g.beginPath(); g.arc(px + S / 2, py + S / 2, 10, 0, 7); g.fill(); g.fillStyle = '#5db3e8'; g.beginPath(); g.arc(px + S / 2, py + S / 2, 6, 0, 7); g.fill(); }
-      const trees = b.t === 'park' ? [[8, 8], [24, 22], [23, 8], [8, 24]] : [[10, 10], [54, 10], [10, 54], [54, 54], [32, 12], [12, 34]];
-      for (const [tx, ty] of trees) this.tree(g, px + tx, py + ty, 5.5);
+      const pv = b.t === 'park' ? ((hash(b.x * 64 + b.y, 11) * 4) | 0) : -1;
+      if (pv === 1) { // pond park
+        g.fillStyle = '#e4dcc4'; g.beginPath(); g.arc(px + 16, py + 16, 11, 0, 7); g.fill();
+        g.fillStyle = '#5db3e8'; g.beginPath(); g.ellipse(px + 16, py + 16, 8, 6, 0, 0, 7); g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.4)'; g.fillRect(px + 12, py + 14, 5, 1.5);
+        this.tree(g, px + 5, py + 6, 4.5, 1); this.tree(g, px + 27, py + 26, 4.5, 0);
+      } else if (pv === 2) { // playground
+        g.fillStyle = '#ead9a0'; g.fillRect(px + 4, py + 15, 14, 13);
+        g.fillStyle = '#e05a4f'; g.fillRect(px + 7, py + 18, 3, 8); g.fillStyle = '#f2b13a'; g.fillRect(px + 10, py + 18, 6, 2);
+        g.fillStyle = '#3f9be0'; g.fillRect(px + 12, py + 22, 4, 4);
+        g.fillStyle = '#e4dcc4'; g.fillRect(px + 2, py + 11, S - 4, 3);
+        this.tree(g, px + 24, py + 6, 5, 2); this.tree(g, px + 25, py + 22, 5, 0); this.tree(g, px + 7, py + 5, 4, 0);
+      } else if (pv === 3) { // flower garden
+        g.fillStyle = '#e4dcc4'; g.fillRect(px + 2, py + 14, S - 4, 4); g.fillRect(px + 14, py + 2, 4, S - 4);
+        const fl = ['#e07a8a', '#f2c94c', '#a974d6', '#ffffff'];
+        for (const [fx, fy] of [[3, 3], [20, 3], [3, 20], [20, 20]]) { g.fillStyle = '#5fa652'; g.fillRect(px + fx, py + fy, 9, 9); for (let q = 0; q < 6; q++) { g.fillStyle = fl[(q + fx) % 4]; g.fillRect(px + fx + 1 + hash(b.x * 64 + b.y, q + fx) * 6, py + fy + 1 + hash(b.x * 64 + b.y, q + fy + 20) * 6, 2, 2); } }
+        g.fillStyle = '#5db3e8'; g.beginPath(); g.arc(px + 16, py + 16, 3, 0, 7); g.fill();
+      } else {
+        g.fillStyle = '#e4dcc4'; g.fillRect(px + S / 2 - 2, py + 2, 4, S - 4); g.fillRect(px + 2, py + S / 2 - 2, S - 4, 4);
+        if (b.t === 'plaza') { g.fillStyle = '#d8d0b8'; g.beginPath(); g.arc(px + S / 2, py + S / 2, 10, 0, 7); g.fill(); g.fillStyle = '#5db3e8'; g.beginPath(); g.arc(px + S / 2, py + S / 2, 6, 0, 7); g.fill();
+          g.fillStyle = '#8a6b4f'; for (const [bx, by] of [[22, 30], [38, 30], [30, 22], [30, 38]]) g.fillRect(px + bx - 2, py + by - 1, 4, 2); } // benches
+        const trees = b.t === 'park' ? [[8, 8], [24, 22], [23, 8], [8, 24]] : [[10, 10], [54, 10], [10, 54], [54, 54], [32, 12], [12, 34], [52, 32], [34, 52]];
+        trees.forEach(([tx, ty], q) => this.tree(g, px + tx, py + ty, 5.5, (q + b.x) % 3 === 0 ? 1 : (q % 2 ? 2 : 0)));
+      }
       return;
     }
     if (b.t === 'wind') {
@@ -273,14 +362,24 @@ export class Renderer {
     g.font = `${d.size === 1 ? 11 : 15}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(d.icon, cx, cy + 1);
   }
-  tree(g, x, y, r) {
+  // type: 0 round, 1 conifer, 2 light round, 3 autumn
+  tree(g, x, y, r, type = 0) {
     g.fillStyle = 'rgba(0,0,0,0.18)'; g.beginPath(); g.arc(x + 2, y + 2, r, 0, 7); g.fill();
-    g.fillStyle = '#3f8f45'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-    g.fillStyle = '#5aad55'; g.beginPath(); g.arc(x - r * 0.3, y - r * 0.3, r * 0.55, 0, 7); g.fill();
+    if (type === 1) {
+      g.fillStyle = '#2f7240'; g.beginPath(); g.moveTo(x, y - r * 1.5); g.lineTo(x + r, y + r * 0.8); g.lineTo(x - r, y + r * 0.8); g.fill();
+      g.fillStyle = '#3d8a4d'; g.beginPath(); g.moveTo(x, y - r * 1.5); g.lineTo(x + r * 0.45, y + r * 0.1); g.lineTo(x - r * 0.6, y + r * 0.2); g.fill();
+      return;
+    }
+    const col = [['#3f8f45', '#5aad55'], null, ['#5ea845', '#86c55e'], ['#d9822b', '#f0b04a']][type];
+    g.fillStyle = col[0]; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.fillStyle = col[1]; g.beginPath(); g.arc(x - r * 0.3, y - r * 0.3, r * 0.55, 0, 7); g.fill();
   }
   drawTrees(g, i, px, py) {
-    const n = 2 + ((hash(i, 7) * 3) | 0);
-    for (let q = 0; q < n; q++) this.tree(g, px + 6 + hash(i, q * 3 + 1) * 20, py + 6 + hash(i, q * 3 + 2) * 20, 5 + hash(i, q) * 3);
+    const n = 2 + ((hash(i, 7) * 3) | 0), dark = hash(i, 13) < 0.45;
+    for (let q = 0; q < n; q++) {
+      const hq = hash(i, q + 30), type = dark ? (hq < 0.7 ? 1 : 0) : hq < 0.15 ? 1 : hq < 0.3 ? 2 : hq < 0.36 ? 3 : 0;
+      this.tree(g, px + 6 + hash(i, q * 3 + 1) * 20, py + 6 + hash(i, q * 3 + 2) * 20, 5 + hash(i, q) * 3, type);
+    }
   }
 
   // ---------- frame ----------
