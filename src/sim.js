@@ -1,7 +1,7 @@
 // Little Town simulation. Pure logic, no DOM: the game and the headless mayor both use it.
 import {
   MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, DAYS_PER_MONTH, T, K, Z, ZCAP, LEVEL_REQ, IND_REQ,
-  COST, ROAD_UPKEEP, INC, GROW, COV, BUILDINGS, MILESTONES, ACHIEVEMENTS, plotPrice, SAVE_VERSION, GAME_ID,
+  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, ACHIEVEMENTS, plotPrice, SAVE_VERSION, GAME_ID,
 } from './data.js';
 
 const N = MAP_W * MAP_H;
@@ -97,6 +97,8 @@ export class Sim {
     this.lvl = st.tiles.lvl ? b64dec(st.tiles.lvl, N) : new Uint8Array(N);
     this.burn = st.tiles.burn ? b64dec(st.tiles.burn, N) : new Uint8Array(N);
     this.vari = st.tiles.vari ? b64dec(st.tiles.vari, N) : new Uint8Array(N);
+    this.rlv = st.tiles.rlv ? b64dec(st.tiles.rlv, N) : new Uint8Array(N); // road level: 0 street, 1 avenue
+    this.accRoad = new Int32Array(N); this.traffic = new Float32Array(N); this.cong = new Float32Array(N);
     this.bidx = new Int16Array(N).fill(-1);
     this.comp = new Int32Array(N);
     this.acc = new Int32Array(N);
@@ -119,7 +121,7 @@ export class Sim {
   static fromJSON(obj) { return new Sim(migrate(obj)); }
   toJSON() {
     const st = this.st;
-    st.tiles = { terrain: b64enc(this.terrain), kind: b64enc(this.kind), zone: b64enc(this.zone), lvl: b64enc(this.lvl), burn: b64enc(this.burn), vari: b64enc(this.vari) };
+    st.tiles = { terrain: b64enc(this.terrain), kind: b64enc(this.kind), zone: b64enc(this.zone), lvl: b64enc(this.lvl), burn: b64enc(this.burn), vari: b64enc(this.vari), rlv: b64enc(this.rlv) };
     return st;
   }
 
@@ -166,27 +168,30 @@ export class Sim {
     else { while (y !== y1) { y += sy; out.push([x, y]); } while (x !== x1) { x += sx; out.push([x, y]); } }
     return out;
   }
-  roadCost(x, y) {
+  roadCost(x, y, level = 0) {
     if (!this.owned(x, y)) return -1;
-    const i = this.idx(x, y), k = this.kind[i];
-    if (k === K.ROAD) return 0;
+    const i = this.idx(x, y), k = this.kind[i], t = this.terrain[i];
+    const mult = level ? COST.avenue / COST.road : 1;
+    if (k === K.ROAD) return this.rlv[i] >= level ? 0 : Math.round((t === T.WATER ? COST.bridge : COST.road) * (mult - 1));
     if (k === K.BLD || k === K.PART) return -1;
     if (k === K.ZONE && this.lvl[i] > 0) return -1; // won't bulldoze homes by accident
-    const t = this.terrain[i];
-    return t === T.WATER ? COST.bridge : COST.road + (t === T.FOREST ? COST.clear : 0);
+    return Math.round((t === T.WATER ? COST.bridge : COST.road) * mult) + (t === T.FOREST ? COST.clear : 0);
   }
-  buildRoads(path, dry = false) {
+  avenueUnlocked() { return this.st.milestone >= AVENUE_M; }
+  buildRoads(path, dry = false, level = 0) {
+    if (level && !this.avenueUnlocked()) return { ok: false, cost: 0, n: 0, msg: `Avenues unlock at ${MILESTONES[AVENUE_M].name}.` };
     let cost = 0, n = 0, bridge = false;
-    for (const [x, y] of path) { const c = this.roadCost(x, y); if (c > 0) { cost += c; n++; if (this.terrain[this.idx(x, y)] === T.WATER) bridge = true; } }
+    for (const [x, y] of path) { const c = this.roadCost(x, y, level); if (c > 0) { cost += c; n++; if (this.terrain[this.idx(x, y)] === T.WATER) bridge = true; } }
     if (dry) return { ok: n > 0 && cost <= this.st.money, cost, n };
     if (n === 0) return { ok: false, cost: 0, msg: 'Nothing to build there.' };
     if (cost > this.st.money) return { ok: false, cost, msg: 'Not enough money.' };
     for (const [x, y] of path) {
-      const c = this.roadCost(x, y); if (c <= 0) continue;
+      const c = this.roadCost(x, y, level); if (c <= 0) continue;
       const i = this.idx(x, y);
       if (this.terrain[i] === T.FOREST) this.terrain[i] = T.GRASS;
-      this.kind[i] = K.ROAD; this.zone[i] = 0; this.lvl[i] = 0;
+      this.kind[i] = K.ROAD; this.zone[i] = 0; this.lvl[i] = 0; this.rlv[i] = level;
     }
+    if (level) this.unlockAch('avenue');
     this.st.money -= cost; this.st.stats.roadsBuilt += n;
     if (bridge) this.unlockAch('bridge');
     this.unlockAch('road');
@@ -275,7 +280,7 @@ export class Sim {
     for (const [x, y] of tiles) {
       if (!this.owned(x, y)) continue;
       const i = this.idx(x, y), k = this.kind[i];
-      if (k === K.ROAD || k === K.ZONE) { this.kind[i] = K.EMPTY; this.zone[i] = 0; this.lvl[i] = 0; this.burn[i] = 0; }
+      if (k === K.ROAD || k === K.ZONE) { this.kind[i] = K.EMPTY; this.zone[i] = 0; this.lvl[i] = 0; this.burn[i] = 0; this.rlv[i] = 0; }
       else if (k === K.EMPTY && this.terrain[i] === T.FOREST) this.terrain[i] = T.GRASS;
     }
     for (const n2 of remove) {
@@ -340,14 +345,14 @@ export class Sim {
       nc++;
     }
     // road access: zones reach a road within 2 tiles; buildings must touch one
-    acc.fill(-1);
+    acc.fill(-1); this.accRoad.fill(-1);
     const offs = [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2], [1, 1], [1, -1], [-1, 1], [-1, -1]];
     this.zoneList = [];
     for (let i = 0; i < N; i++) {
       if (kind[i] !== K.ZONE) continue;
       this.zoneList.push(i);
       const x = i % MAP_W, y = (i / MAP_W) | 0;
-      for (const [dx, dy] of offs) { const xx = x + dx, yy = y + dy; if (this.inb(xx, yy) && kind[yy * MAP_W + xx] === K.ROAD) { acc[i] = comp[yy * MAP_W + xx]; break; } }
+      for (const [dx, dy] of offs) { const xx = x + dx, yy = y + dy; if (this.inb(xx, yy) && kind[yy * MAP_W + xx] === K.ROAD) { acc[i] = comp[yy * MAP_W + xx]; this.accRoad[i] = yy * MAP_W + xx; break; } }
     }
     const bAcc = st.blds.map(b => {
       const s = BUILDINGS[b.t].size;
@@ -413,6 +418,28 @@ export class Sim {
         for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(MAP_W - 1, Math.ceil(cx + r)); x++)
           if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) arr[y * MAP_W + x] = 1;
     });
+    // traffic: trips load the access road, then spread along the network
+    const tr = this.traffic, cong = this.cong; tr.fill(0); cong.fill(0);
+    for (const i of this.zoneList) {
+      const L = lvl[i], r = this.accRoad[i]; if (!L || r < 0) continue;
+      const z = zone[i]; let trips = ZCAP[z][L] * TRAFFIC.trips[z];
+      if (this.cov.transit[i]) trips *= TRAFFIC.transit;
+      tr[r] += trips;
+    }
+    const roads = []; for (let i = 0; i < N; i++) if (kind[i] === K.ROAD) roads.push(i);
+    const tmp = new Float32Array(N);
+    for (let pass = 0; pass < 4; pass++) {
+      for (const r of roads) tmp[r] = tr[r];
+      for (const r of roads) {
+        const x = r % MAP_W, y = (r / MAP_W) | 0; let sum = 0, c = 0;
+        if (x > 0 && kind[r - 1] === K.ROAD) { sum += tmp[r - 1]; c++; } if (x < MAP_W - 1 && kind[r + 1] === K.ROAD) { sum += tmp[r + 1]; c++; }
+        if (y > 0 && kind[r - MAP_W] === K.ROAD) { sum += tmp[r - MAP_W]; c++; } if (y < MAP_H - 1 && kind[r + MAP_W] === K.ROAD) { sum += tmp[r + MAP_W]; c++; }
+        if (c) tr[r] = tmp[r] * 0.5 + (sum / c) * 0.5 + sum * TRAFFIC.through;
+      }
+    }
+    let jams = 0;
+    for (const r of roads) { cong[r] = tr[r] / TRAFFIC.cap[this.rlv[r]]; if (cong[r] > TRAFFIC.jam) jams++; }
+    this.jams = jams; this.roadCount = roads.length;
     // pollution
     const pol = this.pol; pol.fill(0);
     const emit = (cx, cy, amt, r) => {
@@ -423,6 +450,7 @@ export class Sim {
     };
     for (const i of this.zoneList) if (zone[i] === Z.I && lvl[i] > 0) emit(i % MAP_W, (i / MAP_W) | 0, (5 + 2.5 * lvl[i]) * (lvl[i] >= 4 ? 0.6 : 1), 3);
     st.blds.forEach(b => { const d = BUILDINGS[b.t]; if (d.pol) emit(b.x + 0.5, b.y + 0.5, d.pol, 6); });
+    for (const r of roads) if (cong[r] > 0.7) emit(r % MAP_W, (r / MAP_W) | 0, Math.min(14, (cong[r] - 0.7) * 10), 2);
     for (let i = 0; i < N; i++) {
       let p = pol[i];
       if (this.cov.transit[i]) p *= 0.8;
@@ -440,15 +468,15 @@ export class Sim {
     this.dirty = false;
   }
   recount() {
-    let pop = 0, jc = 0, ji = 0, rTiles = 0, rCov = {}, resPol = 0;
+    let pop = 0, jc = 0, ji = 0, rTiles = 0, rCov = {}, resPol = 0, resTr = 0;
     for (const c of COV) rCov[c] = 0;
     for (const i of this.zoneList) {
       const L = this.lvl[i], z = this.zone[i];
-      if (z === Z.R) { rTiles++; const p = ZCAP[1][L]; pop += p; for (const c of COV) if (this.cov[c][i]) rCov[c] += p; resPol += this.pol[i] * p; }
+      if (z === Z.R) { rTiles++; const p = ZCAP[1][L]; pop += p; for (const c of COV) if (this.cov[c][i]) rCov[c] += p; resPol += this.pol[i] * p; const r = this.accRoad[i]; if (r >= 0) resTr += Math.max(0, this.cong[r] - 0.8) * p; }
       else if (z === Z.C) jc += ZCAP[2][L]; else if (z === Z.I) ji += ZCAP[3][L];
     }
     for (const c of COV) rCov[c] = pop > 0 ? rCov[c] / pop : 0;
-    this.tot = { pop, jc, ji, rTiles, rCov, resPol: pop > 0 ? resPol / pop : 0 };
+    this.tot = { pop, jc, ji, rTiles, rCov, resPol: pop > 0 ? resPol / pop : 0, resTr: pop > 0 ? resTr / pop : 0 };
   }
   effect(type) { return this.st.effects.find(e => e.type === type && e.until > this.st.day); }
   landmarks() { let hap = 0, cdem = 0, idem = 0, tax = 0; for (const b of this.st.blds) { const d = BUILDINGS[b.t]; hap += d.hap || 0; cdem += d.cdem || 0; idem += d.idem || 0; tax += d.taxBoost || 0; } return { hap, cdem, idem, tax }; }
@@ -484,6 +512,7 @@ export class Sim {
     parts.tax = -(avgTax - 9) * 2.5; h += parts.tax;
     parts.jobs = t.pop > 30 ? -Math.max(0, this.unemp - 0.06) * 60 : 0; h += parts.jobs;
     parts.pollution = -t.resPol * 0.5; h += parts.pollution;
+    parts.traffic = -Math.min(10, (t.resTr || 0) * 12); h += parts.traffic;
     const out = u.outWeighted / Math.max(20, u.served);
     parts.utilities = -out * 35; h += parts.utilities;
     const lm = this.landmarks(); parts.landmarks = lm.hap; h += lm.hap;
@@ -494,6 +523,7 @@ export class Sim {
     this.hapParts = parts;
     return clamp(h, 0, 100);
   }
+  jammed(i) { const r = this.accRoad[i]; return this.lvl[i] >= 3 && r >= 0 && this.cong[r] > TRAFFIC.jam; }
   maxLevel(i) {
     const z = this.zone[i], m = this.st.milestone;
     for (let L = 5; L >= 1; L--) {
@@ -512,6 +542,7 @@ export class Sim {
     if (L >= 1 && !this.wat[i]) return 'No water. Build water and connect it by road.';
     const d = this.demand[['', 'r', 'c', 'i'][this.zone[i]]];
     if (d <= 0) return 'No demand right now.';
+    if (this.jammed(i)) return 'Traffic jam on its road. Upgrade it to an Avenue or add transit.';
     if (L >= this.maxLevel(i)) {
       const z = this.zone[i], nL = L + 1; if (nL > 5) return 'Fully grown.';
       if (z === Z.I) { const r = IND_REQ[nL]; return this.st.milestone < r.m ? `Level ${nL} unlocks at ${MILESTONES[r.m].name}.` : 'Needs education coverage to grow.'; }
@@ -560,6 +591,7 @@ export class Sim {
       if (L > 0 && pd > 0 && this.rand() < pd) { this.setLevel(i, L - 1); continue; }
       // growth
       if (d <= 0 || L >= cap) continue;
+      if (this.jammed(i)) continue;
       // homes only fill as fast as newcomers arrive (the monthly pool)
       const need = z === Z.R ? ZCAP[1][L + 1] - ZCAP[1][L] : 0;
       if (need && this.st.imm < need) continue;
@@ -623,8 +655,7 @@ export class Sim {
     const incC = t.jc * fill * st.tax.c / 100 * INC.c * mult;
     const incI = t.ji * fill * st.tax.i / 100 * INC.i * mult;
     let upkeep = 0; for (const b of st.blds) upkeep += BUILDINGS[b.t].upkeep;
-    let roads = 0; for (let i = 0; i < N; i++) if (this.kind[i] === K.ROAD) roads++;
-    const roadCost = roads * ROAD_UPKEEP;
+    let roads = 0, roadCost = 0; for (let i = 0; i < N; i++) if (this.kind[i] === K.ROAD) { roads++; roadCost += this.rlv[i] ? ROAD_UPKEEP * 2.4 : ROAD_UPKEEP; }
     const interest = st.loan * 0.006;
     const net = incR + incC + incI - upkeep - roadCost - interest;
     st.money += net;
@@ -722,6 +753,7 @@ export class Sim {
     const y = Math.floor(st.day / 360); if (y >= 10) this.unlockAch('decade'); if (y >= 50) this.unlockAch('fifty');
     if (this.util.pD >= 1000 && !this.util.coal) this.unlockAch('green');
     if (t.pop >= 2000) { const r = t.rCov; if (['park', 'edu', 'health', 'fire', 'police', 'transit'].every(c => r[c] >= 0.9)) this.unlockAch('served'); }
+    if (t.pop >= 10000 && this.jams === 0) this.unlockAch('flow');
   }
 
   // ---------- offline catch-up ----------

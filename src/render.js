@@ -58,7 +58,7 @@ export class Renderer {
     let v = s.terrain[i] | (k << 3) | (s.zone[i] << 6) | (s.lvl[i] << 8) | ((s.burn[i] ? 1 : 0) << 11) | (s.vari[i] << 12);
     if (k === K.ROAD) { const x = i % MAP_W, y = (i / MAP_W) | 0; let m = 0;
       if (x > 0 && s.kind[i - 1] === K.ROAD) m |= 1; if (x < MAP_W - 1 && s.kind[i + 1] === K.ROAD) m |= 2;
-      if (y > 0 && s.kind[i - MAP_W] === K.ROAD) m |= 4; if (y < MAP_H - 1 && s.kind[i + MAP_W] === K.ROAD) m |= 8; v = v * 16 + m; }
+      if (y > 0 && s.kind[i - MAP_W] === K.ROAD) m |= 4; if (y < MAP_H - 1 && s.kind[i + MAP_W] === K.ROAD) m |= 8; v = v * 32 + m * 2 + s.rlv[i]; }
     if (k === K.BLD) v = v * 64 + s.bidx[i];
     return v;
   }
@@ -140,7 +140,7 @@ export class Renderer {
     const s = this.sim;
     const n = y > 0 && s.kind[i - MAP_W] === K.ROAD, so = y < MAP_H - 1 && s.kind[i + MAP_W] === K.ROAD;
     const w = x > 0 && s.kind[i - 1] === K.ROAD, e = x < MAP_W - 1 && s.kind[i + 1] === K.ROAD;
-    const a = 6, half = TILE / 2;
+    const av = s.rlv[i] === 1, a = av ? 3 : 6, half = TILE / 2;
     if (bridge) { g.fillStyle = '#8a7b6b'; g.fillRect(px + (w ? 0 : a - 3), py + (n ? 0 : a - 3), TILE - (w ? 0 : a - 3) - (e ? 0 : a - 3), TILE - (n ? 0 : a - 3) - (so ? 0 : a - 3)); }
     // sidewalk
     g.fillStyle = bridge ? '#9c8e7e' : '#d9d6cf';
@@ -152,6 +152,15 @@ export class Renderer {
     g.fillRect(px + a, py + a, TILE - 2 * a, TILE - 2 * a);
     if (n) g.fillRect(px + a, py, TILE - 2 * a, a); if (so) g.fillRect(px + a, py + TILE - a, TILE - 2 * a, a);
     if (w) g.fillRect(px, py + a, a, TILE - 2 * a); if (e) g.fillRect(px + TILE - a, py + a, a, TILE - 2 * a);
+    if (av) { // median: double yellow line along the avenue
+      g.fillStyle = '#f2c94c';
+      if (n || so || (!w && !e)) { g.fillRect(px + half - 2, py + (n ? 0 : a), 1.3, TILE - (n ? 0 : a) - (so ? 0 : a)); g.fillRect(px + half + 0.7, py + (n ? 0 : a), 1.3, TILE - (n ? 0 : a) - (so ? 0 : a)); }
+      if (w || e) { g.fillRect(px + (w ? 0 : a), py + half - 2, TILE - (w ? 0 : a) - (e ? 0 : a), 1.3); g.fillRect(px + (w ? 0 : a), py + half + 0.7, TILE - (w ? 0 : a) - (e ? 0 : a), 1.3); }
+      g.fillStyle = 'rgba(255,255,255,0.45)';
+      if (n || so) { g.fillRect(px + 8, py + 4, 1, 6); g.fillRect(px + TILE - 9, py + 4, 1, 6); g.fillRect(px + 8, py + 20, 1, 6); g.fillRect(px + TILE - 9, py + 20, 1, 6); }
+      if (w || e) { g.fillRect(px + 4, py + 8, 6, 1); g.fillRect(px + 4, py + TILE - 9, 6, 1); g.fillRect(px + 20, py + 8, 6, 1); g.fillRect(px + 20, py + TILE - 9, 6, 1); }
+      return;
+    }
     // lane marks
     g.fillStyle = 'rgba(255,240,200,0.75)';
     const cnt = (n ? 1 : 0) + (so ? 1 : 0) + (w ? 1 : 0) + (e ? 1 : 0);
@@ -347,6 +356,7 @@ export class Renderer {
         if ((s.kind[i] === K.ZONE && s.lvl[i] > 0) || s.kind[i] === K.BLD || s.kind[i] === K.PART) col = arr[i] ? (o === 'power' ? 'rgba(255,214,70,0.55)' : 'rgba(70,170,255,0.55)') : 'rgba(255,60,60,0.6)';
         else if (s.kind[i] === K.ROAD && s.comp[i] >= 0) col = 'rgba(255,255,255,0.12)';
       } else if (o === 'lv') { if (s.terrain[i] !== T.WATER) { const v = s.lv[i] / 100; col = `hsla(${v * 130},80%,50%,0.5)`; } }
+      else if (o === 'traffic') { if (s.kind[i] === K.ROAD) { const c = s.cong[i]; col = c > 1.5 ? 'rgba(200,20,20,0.85)' : c > 1 ? 'rgba(255,90,40,0.8)' : c > 0.6 ? 'rgba(255,200,40,0.7)' : 'rgba(60,200,90,0.6)'; } }
       else if (o === 'pol') { const p = s.pol[i]; if (p > 1) col = `rgba(120,70,20,${Math.min(0.75, p / 50)})`; }
       else if (s.cov[o]) { if (s.cov[o][i]) col = 'rgba(80,220,140,0.38)'; else if (s.kind[i] === K.ZONE && s.zone[i] === Z.R) col = 'rgba(255,80,80,0.35)'; }
       if (col) { ctx.fillStyle = col; ctx.fillRect(x * TILE, y * TILE, TILE, TILE); }
@@ -386,14 +396,14 @@ export class Renderer {
       ctx.fillStyle = '#cfd6dc'; ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, 7); ctx.fill();
     }
     // cars on roads
-    const want = Math.min(140, Math.floor(s.tot.pop / 12) + (s.st.blds.length ? 2 : 0));
-    if (this.cars.length < want && speed > 0 && Math.random() < 0.3) {
-      const i = this.randomRoad(); if (i >= 0) this.cars.push({ a: i, b: i, t: 1, col: ['#e94f4f', '#f6f6f6', '#4f8de9', '#f2c14e', '#4fd18b', '#333a44'][(Math.random() * 6) | 0], life: 40 + Math.random() * 60 });
+    const want = Math.min(180, Math.floor(s.tot.pop / 12) + Math.floor((s.jams || 0) * 0.5) + (s.st.blds.length ? 2 : 0));
+    for (let k = 0; k < 3 && this.cars.length < want && speed > 0; k++) {
+      const i = this.randomRoad(); if (i >= 0 && Math.random() < 0.25 + s.cong[i]) this.cars.push({ a: i, b: i, t: 1, col: ['#e94f4f', '#f6f6f6', '#4f8de9', '#f2c14e', '#4fd18b', '#333a44'][(Math.random() * 6) | 0], life: 40 + Math.random() * 60 });
     }
     if (this.cars.length > want + 5) this.cars.length = want;
     for (let k = this.cars.length - 1; k >= 0; k--) {
       const car = this.cars[k];
-      car.t += run * 2.2; car.life -= run;
+      car.t += run * 2.2 / (1 + Math.max(0, s.cong[car.b] - 0.5) * 2); car.life -= run;
       if (s.kind[car.b] !== K.ROAD || s.kind[car.a] !== K.ROAD || car.life < 0) { this.cars.splice(k, 1); continue; }
       if (car.t >= 1) {
         car.t = 0; const prev = car.a; car.a = car.b;

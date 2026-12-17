@@ -50,6 +50,7 @@ function load() {
 const TOOLS = [
   { id: 'inspect', e: '🔍', n: 'Look', key: 'Escape' },
   { id: 'road', e: '🛣️', n: 'Road', key: 'r' },
+  { id: 'avenue', e: '🚦', n: 'Avenue', key: 'u' },
   { id: 'zR', e: '🏠', n: 'Homes', key: 'h', z: Z.R },
   { id: 'zC', e: '🏪', n: 'Shops', key: 's', z: Z.C },
   { id: 'zI', e: '🏭', n: 'Workshops', key: 'w', z: Z.I },
@@ -93,7 +94,7 @@ function openTray(cat) {
   hideInfo();
   trayOpen = cat; const tr = $('tray'); tr.hidden = false;
   if (cat === 'view') {
-    const ovs = [[null, 'None'], ['power', '⚡ Power'], ['water', '💧 Water'], ['lv', '💎 Land value'], ['pol', '🌫️ Pollution'], ['park', '🌳 Parks'], ['edu', '🎒 Education'], ['health', '🩺 Health'], ['fire', '🚒 Fire'], ['police', '🚓 Police'], ['transit', '🚌 Transit']];
+    const ovs = [[null, 'None'], ['power', '⚡ Power'], ['water', '💧 Water'], ['lv', '💎 Land value'], ['pol', '🌫️ Pollution'], ['park', '🌳 Parks'], ['edu', '🎒 Education'], ['health', '🩺 Health'], ['fire', '🚒 Fire'], ['police', '🚓 Police'], ['transit', '🚌 Transit'], ['traffic', '🚗 Traffic']];
     tr.innerHTML = ovs.map(([k, n]) => `<button class="ov-b${overlay === k ? ' on' : ''}" data-ov="${k}">${n}</button>`).join('');
     tr.onclick = e => { const b = e.target.closest('.ov-b'); if (!b) return; overlay = b.dataset.ov === 'null' ? null : b.dataset.ov; R.overlay = overlay; sfx.click(); openTray('view'); };
     setTool(tool.id === 'bld' ? { id: 'inspect' } : tool);
@@ -210,11 +211,13 @@ function updateHover() {
   if (tool.id !== 'inspect' && tool.id !== 'land') { const pv = previewFor(hoverTile, hoverTile); R.preview = pv ? { ...pv, label: null } : null; }
 }
 function previewFor(a, b) {
-  if (tool.id === 'road') {
+  if (tool.id === 'road' || tool.id === 'avenue') {
+    const lv = tool.id === 'avenue' ? 1 : 0;
     const path = sim.roadPath(a.x, a.y, b.x, b.y).filter(([x, y]) => sim.inb(x, y));
-    const c = sim.buildRoads(path, true);
-    const tiles = path.filter(([x, y]) => sim.roadCost(x, y) >= 0);
-    const bad = path.filter(([x, y]) => sim.roadCost(x, y) < 0);
+    const c = sim.buildRoads(path, true, lv);
+    if (c.msg) return { tiles: path, ok: false, label: c.msg, labelAt: [b.x, b.y] };
+    const tiles = path.filter(([x, y]) => sim.roadCost(x, y, lv) >= 0);
+    const bad = path.filter(([x, y]) => sim.roadCost(x, y, lv) < 0);
     const label = c.n ? money(c.cost) + (bad.length ? ` · ${bad.length} blocked` : '') : (bad.length ? 'Blocked' : null);
     return { tiles, bad, ok: c.ok || (c.n === 0 && tiles.length > 0), label, labelAt: [b.x, b.y], color: 'rgba(90,100,115,0.6)' };
   }
@@ -249,7 +252,7 @@ function updatePreview(single) {
 function commit(d) {
   R.preview = null;
   let r = null;
-  if (tool.id === 'road') { r = sim.buildRoads(sim.roadPath(d.start.x, d.start.y, d.cur.x, d.cur.y).filter(([x, y]) => sim.inb(x, y))); if (r.ok) sfx.road(); }
+  if (tool.id === 'road' || tool.id === 'avenue') { r = sim.buildRoads(sim.roadPath(d.start.x, d.start.y, d.cur.x, d.cur.y).filter(([x, y]) => sim.inb(x, y)), false, tool.id === 'avenue' ? 1 : 0); if (r.ok) sfx.road(); }
   else if (tool.z) { r = sim.zoneRect(sim.rectTiles(d.start.x, d.start.y, d.cur.x, d.cur.y), tool.z); if (r.ok) sfx.zone(); }
   else if (tool.id === 'bulldoze') { r = sim.bulldozeTiles(sim.rectTiles(d.start.x, d.start.y, d.cur.x, d.cur.y)); if (r.ok) sfx.bulldoze(); }
   else if (tool.id === 'bld') {
@@ -307,8 +310,14 @@ function renderInfo() {
     note = conn ? d.desc : 'Needs to touch a road to work.'; ok = conn;
     act = `<div class="act"><button class="btn" id="i-del">Demolish</button></div>`;
   } else if (k === K.ROAD) {
-    title = sim.terrain[i] === T.WATER ? '🌉 Bridge' : '🛣️ Road';
-    h += row('Upkeep', money(0.25) + '/mo');
+    const av = sim.rlv[i] === 1;
+    title = (sim.terrain[i] === T.WATER ? '🌉 ' : av ? '🚦 ' : '🛣️ ') + (av ? 'Avenue' : 'Road') + (sim.terrain[i] === T.WATER ? ' bridge' : '');
+    const cg = sim.cong[i];
+    h += row('Traffic', `${Math.round(cg * 100)}% of capacity`) + row('Upkeep', (av ? '$0.60' : '$0.25') + '/mo');
+    if (cg > 1.5) { note = 'Jammed! Nearby buildings cannot grow past level 3. Upgrade it with 🚦 Avenue or add transit.'; act = ''; }
+    else if (cg > 1) { note = 'Busy. Upgrading to an Avenue triples capacity.'; }
+    else { note = 'Roads carry power and water to buildings within 2 tiles.'; ok = true; }
+    $('info').dataset.k = 'road';
     note = 'Roads carry power and water to buildings within 2 tiles.'; ok = true;
   } else {
     title = ['🌱 Open grass', '🌊 Water', '🌲 Forest', '🏖️ Sand'][sim.terrain[i]];
@@ -327,12 +336,27 @@ function renderInfo() {
 
 // ---------- toasts, modals ----------
 const toastKeys = new Map();
+// Sim news goes through a queue: at most 2 on screen, important ones first, low-value ones dropped when it backs up.
+const PRI = { milestone: 4, ach: 3, bad: 2, good: 1, info: 0 };
+const tq = []; let tqNext = 0;
+function queueToast(text, kind = 'info', ms) {
+  if (tq.some(t => t.text === text)) return;
+  tq.push({ text, kind, ms, pri: PRI[kind] || 0, t: performance.now() });
+  tq.sort((a, b) => b.pri - a.pri || a.t - b.t);
+  while (tq.length > 4) tq.splice(tq.findLastIndex(t => t.pri <= 1) >= 0 ? tq.findLastIndex(t => t.pri <= 1) : tq.length - 1, 1);
+}
+function pumpToasts(now) {
+  if (!tq.length || now < tqNext) return;
+  const live = [...$('toasts').children].filter(e => !e.classList.contains('fade') && !e.dataset.key).length;
+  if (live >= 2) return;
+  const t = tq.shift(); toast(t.text, t.kind, t.ms); tqNext = now + 700;
+}
 function toast(text, kind = 'info', ms = 3200, key = null) {
   const box = $('toasts');
   if (key && toastKeys.has(key)) { toastKeys.get(key).remove(); }
   const el = document.createElement('div'); el.className = 'toast ' + kind; el.textContent = text; box.appendChild(el);
-  if (key) toastKeys.set(key, el);
-  while (box.children.length > 4) box.firstChild.remove();
+  if (key) { toastKeys.set(key, el); el.dataset.key = key; }
+  while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => { el.classList.add('fade'); setTimeout(() => { el.remove(); if (key && toastKeys.get(key) === el) toastKeys.delete(key); }, 650); }, ms);
 }
 let modalPrevSpeed = null;
@@ -380,7 +404,7 @@ function goalsPanel() {
   const lvlNote = { 2: 'Level 3 buildings', 4: 'Level 4 buildings', 6: 'Level 5 buildings' };
   const ms = MILESTONES.map((m, n) => {
     const done = st.milestone >= n, cur = st.milestone + 1 === n;
-    const u = unlocksAt(n); if (lvlNote[n]) u.push('⬆️ ' + lvlNote[n]);
+    const u = unlocksAt(n); if (lvlNote[n]) u.push('⬆️ ' + lvlNote[n]); if (n === 2) u.push('🚦 Avenues');
     const reward = n ? [m.grant ? money(m.grant) + ' grant' : '', m.plots ? `${m.plots} land plot${m.plots > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ') : 'Your start';
     return `<div class="ms${done ? ' done' : ''}${cur ? ' cur' : ''}"><div class="dot">${done ? '✓' : n}</div><div>${m.name} · ${fmt(m.pop)} people<small>${reward}${u.length ? ' · ' + u.join(', ') : ''}</small></div></div>`;
   }).join('');
@@ -399,11 +423,12 @@ function statsPanel(tab = 'overview') {
       <tr><td>Unemployment</td><td>${(sim.unemp * 100).toFixed(0)}%</td></tr>
       <tr><td>Power made / used</td><td>${fmt(u.pS)} / ${fmt(u.pD)}</td></tr><tr><td>Water made / used</td><td>${fmt(u.wS)} / ${fmt(u.wD)}</td></tr>
       <tr><td>Buildings without power / water</td><td>${u.outP} / ${u.outW}</td></tr>
+      <tr><td>Jammed road tiles</td><td>${sim.jams || 0} of ${sim.roadCount || 0}</td></tr>
       <tr><td>Homes covered: parks / schools / health</td><td>${pc(t.rCov.park)} / ${pc(t.rCov.edu)} / ${pc(t.rCov.health)}</td></tr>
       <tr><td>Homes covered: fire / police / transit</td><td>${pc(t.rCov.fire)} / ${pc(t.rCov.police)} / ${pc(t.rCov.transit)}</td></tr>
       <tr><td>Years in office</td><td>${(st.day / 360).toFixed(1)}</td></tr><tr><td>Fires put out</td><td>${st.stats.firesOut}</td></tr></table>`;
   } else if (tab === 'happy') {
-    const names = { park: '🌳 Parks', edu: '🎒 Education', health: '🩺 Health', fire: '🚒 Fire safety', police: '🚓 Safety', transit: '🚌 Transit', tax: '💰 Taxes', jobs: '💼 Jobs', pollution: '🌫️ Pollution', utilities: '⚡ Power & water', landmarks: '🏛️ Landmarks', events: '🎪 Events' };
+    const names = { park: '🌳 Parks', edu: '🎒 Education', health: '🩺 Health', fire: '🚒 Fire safety', police: '🚓 Safety', transit: '🚌 Transit', tax: '💰 Taxes', jobs: '💼 Jobs', pollution: '🌫️ Pollution', utilities: '⚡ Power & water', landmarks: '🏛️ Landmarks', traffic: '🚗 Traffic', events: '🎪 Events' };
     body = `<p>Happiness ${Math.round(st.hap)} (base 55). Services count by how many homes they cover.</p><table class="tbl">${Object.entries(hp).map(([k, v]) => `<tr><td>${names[k] || k}</td><td style="color:${v >= 0 ? 'var(--good)' : 'var(--bad)'}">${v >= 0 ? '+' : ''}${v.toFixed(1)}</td></tr>`).join('')}</table>`;
   } else if (tab === 'chart') {
     body = `<p>Population (orange) and money (blue), one point a month.</p><canvas class="chart" id="chart"></canvas>`;
@@ -434,7 +459,7 @@ function menuPanel() {
   const st = sim.st;
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-new">🆕 New town</button></div>
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.1.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.2.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-stats').onclick = () => { $('modal').hidden = true; statsPanel(); };
   $('mn-help').onclick = () => { $('modal').hidden = true; helpPanel(); };
@@ -455,8 +480,9 @@ function helpPanel() {
     <p><b>2. Zones.</b> Drag rectangles of 🏠 Homes, 🏪 Shops and 🏭 Workshops. Buildings grow on their own when there is demand (the H S W bars).</p>
     <p><b>3. Power and water.</b> Place a turbine and a water tower touching a road. They flow along connected roads. Small houses grow without them, but nothing grows past level 1.</p>
     <p><b>4. Services.</b> Parks, schools, clinics, fire and police cover a circle. They raise land value and happiness, and land value lets buildings grow taller.</p>
+    <p><b>Traffic.</b> Busy roads jam as buildings grow. Jammed roads stop buildings near them growing past level 3 and annoy residents. Upgrade with 🚦 Avenue (unlocks at Town) or add bus and metro coverage.</p>
     <p><b>5. Grow.</b> Milestones unlock buildings, taller levels and land plots to buy with 🗺️ Land. Keep an eye on the 💰 Budget.</p>
-    <p><b>Controls.</b> Drag with 🔍 Look to move the map, scroll or pinch to zoom, two fingers to pan while building. Keys: Space pause, 1 2 3 speed, R road, H S W zones, B clear, L land, V view, M mute.</p>`);
+    <p><b>Controls.</b> Drag with 🔍 Look to move the map, scroll or pinch to zoom, two fingers to pan while building. Keys: Space pause, 1 2 3 speed, R road, U avenue, H S W zones, B clear, L land, V view, M mute.</p>`);
   $('m-x').onclick = closeModal;
 }
 
@@ -489,6 +515,7 @@ function updateHud(force) {
   if (u.outP > 0) al.push(`⚡ ${u.outP} building${u.outP > 1 ? 's' : ''} without power`);
   if (u.outW > 0) al.push(`💧 ${u.outW} building${u.outW > 1 ? 's' : ''} without water`);
   if (st.money < 0) al.push('💸 You are in debt. Raise taxes or cut costs.');
+  if ((sim.jams || 0) >= 3) al.push(`🚗 ${sim.jams} road tiles jammed. Upgrade to 🚦 Avenues.`);
   if (t.pop > 200 && sim.unemp > 0.15) al.push(`💼 ${Math.round(sim.unemp * 100)}% unemployed. Zone shops or workshops.`);
   const hints = [];
   if (!al.length && u.smallOut >= 6 && (st.tutorial || st.day > 90)) hints.push(`🏠 ${u.smallOut} small buildings need ⚡ and 💧 to grow`);
@@ -513,7 +540,7 @@ function refreshTutorial() {
   const el = $('tutorial');
   if (sim.st.tutorial) { el.hidden = true; return; }
   const done = TUT.map(([, f]) => f(sim));
-  if (done.every(Boolean)) { sim.st.tutorial = 1; el.hidden = true; toast('Tutorial done. Your town is on its way!', 'good'); return; }
+  if (done.every(Boolean)) { sim.st.tutorial = 1; el.hidden = true; queueToast('Tutorial done. Your town is on its way!', 'info', 3500); return; }
   const cur = done.indexOf(false);
   el.innerHTML = `<h4>Getting started · ${cur + 1}/${TUT.length} <button id="tut-x">hide</button></h4><ol>${TUT.map(([t], n) => `<li class="${done[n] ? 'done' : n === cur ? 'now' : ''}">${t}</li>`).join('')}</ol>`;
   el.hidden = false;
@@ -522,14 +549,21 @@ function refreshTutorial() {
 
 // ---------- messages from the sim ----------
 function drainMsgs() {
-  for (const m of sim.msgs) {
-    if (m.kind === 'quiet') continue;
-    toast(m.text, m.kind, m.kind === 'milestone' ? 6000 : 4200);
-    if (m.kind === 'milestone') { sfx.milestone(); if (trayOpen && trayOpen !== 'view') openTray(trayOpen); }
-    else if (m.kind === 'ach') sfx.ach();
-    else if (m.kind === 'bad') sfx.alert();
+  const batch = sim.msgs.filter(m => m.kind !== 'quiet'); sim.msgs.length = 0;
+  const ms = batch.find(m => m.kind === 'milestone');
+  const achs = batch.filter(m => m.kind === 'ach').map(m => m.text.replace(/^🏆 /, '').split(':')[0]);
+  if (ms) {
+    // one card for the milestone, with any achievements from the same moment folded in
+    queueToast(ms.text + (achs.length ? `  🏆 ${achs.join(', ')}` : ''), 'milestone', 6500);
+    sfx.milestone(); if (trayOpen && trayOpen !== 'view') openTray(trayOpen);
+  } else if (achs.length) {
+    queueToast(achs.length === 1 ? batch.find(m => m.kind === 'ach').text : `🏆 ${achs.length} achievements: ${achs.join(', ')}`, 'ach', 4500); sfx.ach();
   }
-  sim.msgs.length = 0;
+  for (const m of batch) {
+    if (m.kind === 'milestone' || m.kind === 'ach') continue;
+    queueToast(m.text, m.kind, 4200);
+    if (m.kind === 'bad') sfx.alert();
+  }
   if (sim.st.pending && $('modal').hidden) showPending();
 }
 function showPending() {
@@ -550,6 +584,7 @@ function loop(now) {
     if (n >= 6) acc = 0;
   }
   if (sim.msgs.length || (sim.st.pending && $('modal').hidden)) drainMsgs();
+  pumpToasts(now);
   const mo = Math.floor(sim.st.day / DAYS_PER_MONTH);
   if (mo !== lastMonth) { lastMonth = mo; refreshTutorial(); if (sim.st.last && sim.st.last.net > 0 && sim.st.day > 0) sfx.coin(); }
   if (now - lastSave > 15000) { save(); lastSave = now; }

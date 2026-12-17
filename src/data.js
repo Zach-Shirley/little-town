@@ -20,7 +20,10 @@ export const ZCAP = { 1: [0, 4, 12, 28, 60, 110], 2: [0, 3, 8, 18, 36, 70], 3: [
 export const LEVEL_REQ = [null, { m: 0, lv: 0 }, { m: 0, lv: 25 }, { m: 2, lv: 38 }, { m: 4, lv: 55 }, { m: 6, lv: 70 }];
 export const IND_REQ = [null, { m: 0 }, { m: 0 }, { m: 2 }, { m: 4, edu: true }, { m: 6, edu: true }];
 
-export const COST = { road: 10, bridge: 60, zone: 5, clear: 5 };
+export const COST = { road: 10, avenue: 40, bridge: 60, zone: 5, clear: 5 };
+export const AVENUE_M = 2; // avenues unlock at Town
+// trips per resident/job, transit share kept, capacity per road level, through-traffic gain, jam threshold
+export const TRAFFIC = { trips: [0, 0.45, 0.65, 0.55], transit: 0.65, cap: [40, 130], through: 0.04, jam: 1.5 };
 export const ROAD_UPKEEP = 0.25; // per tile per month
 export const INC = { r: 6, c: 6, i: 5 }; // $ per resident/job per month per 100% tax
 export const GROW = { every: 14, up: 0.5, attract0: 20, attractM: 45, lvlExp: 1, imm0: 24, immM: 4.2 }; // imm: newcomers per month // zone tiles checked every N days; level-up speed
@@ -98,4 +101,6 @@ export const ACHIEVEMENTS = [
   { id: 'roads', name: 'Road Warrior', desc: 'Own 500 road tiles.' },
   { id: 'fires', name: 'Brave Crews', desc: 'Put out 10 fires.' },
   { id: 'spire', name: 'Reach for the Sky', desc: 'Build the Sky Spire.' },
+  { id: 'avenue', name: 'Wide Load', desc: 'Build or upgrade to an Avenue.' },
+  { id: 'flow', name: 'Smooth Commute', desc: 'No traffic jams with 10,000+ people.' },
 ];
