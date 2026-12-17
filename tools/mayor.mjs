@@ -136,13 +136,19 @@ export class Mayor {
 
 // TUNE='{"GROW":{"every":20},"MILESTONES":{"7":{"pop":20000}}}' patches data objects for experiments
 if (process.env.TUNE) { const t = JSON.parse(process.env.TUNE); for (const [k, v] of Object.entries(t)) for (const [kk, vv] of Object.entries(v)) { if (typeof vv === 'object' && vv) Object.assign(DATA[k][kk], vv); else DATA[k][kk] = vv; } }
+const RESPOND = process.env.RESPOND !== '0';
 export function run(seed = 7, years = 120, quiet = false) {
   const s = Sim.create(seed);
   const m = new Mayor(s);
   const rows = [];
   for (let mo = 0; mo < years * 12; mo++) {
     m.month();
-    for (let d = 0; d < 30; d++) s.tick();
+    for (let d = 0; d < 30; d++) {
+      s.tick();
+      // a player who reacts within a few days of a fire alert (RESPOND=0 for one who never does)
+      if (RESPOND && s.st.fires.some(f => f.t >= 3)) s.sendCrews();
+    }
+    if (RESPOND && s.broken().length) s.repairAll();
     s.msgs.length = 0;
     if (!quiet && mo % 24 === 23) {
       const u = s.util;
@@ -160,5 +166,6 @@ if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || proc
   const r = run(seed, years, quiet);
   console.table(r.times);
   console.log(`achievements ${r.ach}/${ACHIEVEMENTS.length}: ${Object.keys(r.s.st.ach).join(', ')}`);
+  const ss = r.s.st.stats; console.log(`disasters: fires out ${ss.firesOut}, crews ${ss.crews}, buildings lost to fire ${ss.lost}, repairs ${ss.repairs}, sandbags ${ss.sandbags}, storms ${ss.storms}`);
   console.log(`sim ${years}y in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }

@@ -1,7 +1,7 @@
 // Little Town simulation. Pure logic, no DOM: the game and the headless mayor both use it.
 import {
   MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, DAYS_PER_MONTH, T, K, Z, ZCAP, LEVEL_REQ, IND_REQ,
-  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, ACHIEVEMENTS, plotPrice, SAVE_VERSION, GAME_ID,
+  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, ACHIEVEMENTS, plotPrice, SAVE_VERSION, GAME_ID,
 } from './data.js';
 
 const N = MAP_W * MAP_H;
@@ -80,8 +80,8 @@ export function newState(seed, name) {
     day: 0, money: 15000, tax: { r: 9, c: 9, i: 9 }, loan: 0,
     milestone: 0, plotAllow: 0, plots, hap: 60, imm: 150,
     blds: [], ach: {}, effects: [], pending: null, news: [], hist: [],
-    stats: { firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0 },
-    last: null, tutorial: 0,
+    stats: { firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0, crews: 0, repairs: 0, sandbags: 0, lost: 0 },
+    last: null, tutorial: 0, fires: [], flood: null, disasters: true,
     tiles: { terrain: b64enc(m.terrain), kind: '', zone: '', lvl: '', burn: '', vari: '' },
   };
 }
@@ -107,11 +107,13 @@ export class Sim {
     this.pol = new Float32Array(N);
     this.lv = new Uint8Array(N);
     this.cov = {}; for (const c of COV) this.cov[c] = new Uint8Array(N);
-    this.waterNear = new Uint8Array(N); this.forestNear = new Uint8Array(N);
+    this.waterNear = new Uint8Array(N); this.forestNear = new Uint8Array(N); this.riverside = new Uint8Array(N);
+    this.onFire = new Uint8Array(N); this.wet = new Uint8Array(N);
     this.version = 0; // bumps on any visual change
     this.dirty = true;
     this.rebuildBidx();
     this.computeNear();
+    this.syncFires(); this.syncFlood();
     this.recalc();
     this.demand = { r: 0, c: 0, i: 0 };
     this.computeDemand();
@@ -148,13 +150,13 @@ export class Sim {
   }
   computeNear() {
     for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
-      let w = 0, f = 0;
+      let w = 0, f = 0, rs = 0;
       for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
         const xx = x + dx, yy = y + dy; if (!this.inb(xx, yy)) continue;
         const t = this.terrain[this.idx(xx, yy)];
-        if (t === T.WATER) w = 1; else if (t === T.FOREST && Math.abs(dx) + Math.abs(dy) <= 2) f = 1;
+        if (t === T.WATER) { w = 1; if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2) rs = 1; } else if (t === T.FOREST && Math.abs(dx) + Math.abs(dy) <= 2) f = 1;
       }
-      this.waterNear[this.idx(x, y)] = w; this.forestNear[this.idx(x, y)] = f;
+      this.waterNear[this.idx(x, y)] = w; this.forestNear[this.idx(x, y)] = f; this.riverside[this.idx(x, y)] = rs;
     }
   }
 
@@ -371,7 +373,7 @@ export class Sim {
     const pS = new Float64Array(nc), wS = new Float64Array(nc);
     let totPS = 0, totWS = 0, coal = false;
     st.blds.forEach((b, n) => {
-      const d = BUILDINGS[b.t]; const c = bAcc[n]; if (c < 0) return;
+      const d = BUILDINGS[b.t]; const c = bAcc[n]; if (c < 0 || b.broken) return;
       if (d.power) { const p = d.power * (storm && b.t === 'wind' ? 0.5 : 1); pS[c] += p; totPS += p; if (b.t === 'coal') coal = true; }
       if (d.water) { wS[c] += d.water; totWS += d.water; }
     });
@@ -393,7 +395,8 @@ export class Sim {
     };
     // services first so they stay on in a shortage
     st.blds.forEach((b, n) => {
-      const d = BUILDINGS[b.t]; if (d.power || d.water) { const s = d.size; for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) { const i = this.idx(b.x + dx, b.y + dy); pow[i] = 1; wat[i] = 1; } return; }
+      const d = BUILDINGS[b.t]; if (b.broken) return;
+      if (d.power || d.water) { const s = d.size; for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) { const i = this.idx(b.x + dx, b.y + dy); pow[i] = 1; wat[i] = 1; } return; }
       const i0 = this.idx(b.x, b.y);
       if (d.cov === 'park') { const s2 = d.size; for (let dy = 0; dy < s2; dy++) for (let dx = 0; dx < s2; dx++) { const i = this.idx(b.x + dx, b.y + dy); pow[i] = 1; wat[i] = 1; } return; }
       consume(i0, bAcc[n], d.size * d.size * 2, d.size * d.size * 1.5);
@@ -412,7 +415,7 @@ export class Sim {
     // coverage
     for (const c of COV) this.cov[c].fill(0);
     st.blds.forEach((b, n) => {
-      const d = BUILDINGS[b.t]; if (!d.cov || bAcc[n] < 0) return;
+      const d = BUILDINGS[b.t]; if (!d.cov || bAcc[n] < 0 || b.broken) return;
       const cx = b.x + d.size / 2 - 0.5, cy = b.y + d.size / 2 - 0.5, r = d.r, arr = this.cov[d.cov];
       for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(MAP_H - 1, Math.ceil(cy + r)); y++)
         for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(MAP_W - 1, Math.ceil(cx + r)); x++)
@@ -577,7 +580,7 @@ export class Sim {
     for (let k = 0; k < n; k++) {
       const i = zl[(this.rand() * zl.length) | 0];
       if (this.kind[i] !== K.ZONE) continue;
-      if (this.burn[i]) { continue; }
+      if (this.burn[i] || this.onFire[i] || this.wet[i]) { continue; }
       const z = this.zone[i], L = this.lvl[i], d = z === Z.R ? dm.r : z === Z.C ? dm.c : dm.i;
       if (this.acc[i] < 0) { if (L > 0 && this.rand() < 0.2) this.setLevel(i, L - 1); continue; }
       const cap = this.maxLevel(i);
@@ -604,7 +607,9 @@ export class Sim {
     const st = this.st;
     // rubble clears itself
     if (st.day % 3 === 0) for (const i of this.zoneList) if (this.burn[i]) { this.burn[i] = Math.max(0, this.burn[i] - 3); if (!this.burn[i]) this.version++; }
-    if (st.milestone < 1 || this.offline) return;
+    if (st.fires.length) this.tickFires();
+    if (st.flood && st.flood.until <= st.day) { st.flood = null; this.syncFlood(); this.version++; }
+    if (st.milestone < 1 || this.offline || st.disasters === false) return;
     const builtCount = this.zoneList.length;
     const perYear = 1 + builtCount / 160;
     if (this.rand() < perYear / 360) this.startFire();
@@ -613,34 +618,96 @@ export class Sim {
   }
   randomBuilt() {
     const zl = this.zoneList; if (!zl.length) return -1;
-    for (let t = 0; t < 20; t++) { const i = zl[(this.rand() * zl.length) | 0]; if (this.lvl[i] > 0 && !this.burn[i]) return i; }
+    for (let t = 0; t < 20; t++) { const i = zl[(this.rand() * zl.length) | 0]; if (this.lvl[i] > 0 && !this.burn[i] && !this.onFire[i]) return i; }
     return -1;
   }
+  // ---------- disasters ----------
+  // Fires are live: they burn for FIRE.burn days, can spread, and a crew (station coverage or a dispatch) puts them out.
+  syncFires() { this.onFire.fill(0); for (const f of this.st.fires || []) this.onFire[f.i] = 1; }
+  syncFlood() { this.wet.fill(0); const f = this.st.flood; if (f) for (const i of f.t) this.wet[i] = 1; }
   startFire() {
     const i = this.randomBuilt(); if (i < 0) return;
     if (this.cov.fire[i]) {
       this.st.stats.firesOut++; if (this.st.stats.firesOut >= 10) this.unlockAch('fires');
       this.log('A fire broke out, but the fire crew put it out fast.', 'good', i); return;
     }
-    let burned = 0;
-    const burnAt = (j, depth) => {
-      if (this.kind[j] !== K.ZONE || this.lvl[j] === 0 || this.burn[j]) return;
-      this.setLevel(j, 0); this.burn[j] = 24; burned++;
-      if (depth >= 2) return;
-      const x = j % MAP_W, y = (j / MAP_W) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const xx = x + dx, yy = y + dy; if (!this.inb(xx, yy)) continue;
-        const jj = yy * MAP_W + xx; if (!this.cov.fire[jj] && this.rand() < 0.35) burnAt(jj, depth + 1);
+    this.igniteAt(i);
+    this.log(`🔥 Fire! A building is burning with no fire station nearby. Send a crew ($${DISASTER.crew}) before it spreads.`, 'alarm', i);
+  }
+  igniteAt(i) { this.st.fires.push({ i, t: 0 }); this.onFire[i] = 1; this.version++; }
+  tickFires() {
+    const st = this.st;
+    if (this.offline || st.disasters === false) { this.putOut(st.fires.length, false); return; }
+    let lost = 0;
+    for (let k = st.fires.length - 1; k >= 0; k--) {
+      const f = st.fires[k], i = f.i;
+      if (this.kind[i] !== K.ZONE || !this.lvl[i]) { st.fires.splice(k, 1); this.onFire[i] = 0; continue; }
+      if (this.cov.fire[i]) { st.fires.splice(k, 1); this.onFire[i] = 0; st.stats.firesOut++; continue; } // a new station's crew reached it
+      f.t++;
+      if (f.t >= DISASTER.burn) {
+        this.setLevel(i, 0); this.burn[i] = 24; st.fires.splice(k, 1); this.onFire[i] = 0; lost++; this.version++;
+        continue;
       }
-    };
-    burnAt(i, 0);
-    this.version++;
-    this.log(`A fire destroyed ${burned} building${burned > 1 ? 's' : ''}. A fire station would have saved ${burned > 1 ? 'them' : 'it'}.`, 'bad', i);
+      if (st.fires.length < DISASTER.maxFires && this.rand() < DISASTER.spread) {
+        const x = i % MAP_W, y = (i / MAP_W) | 0, [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]][(this.rand() * 4) | 0];
+        const j = (y + dy) * MAP_W + x + dx;
+        if (this.inb(x + dx, y + dy) && this.kind[j] === K.ZONE && this.lvl[j] && !this.burn[j] && !this.onFire[j] && !this.cov.fire[j]) this.igniteAt(j);
+      }
+    }
+    if (lost) { st.stats.lost += lost; this.log(`🔥 The fire destroyed ${lost} building${lost > 1 ? 's' : ''}.${st.fires.length ? ' It is still burning.' : ''}`, 'bad'); }
+    if (!st.fires.length && st.stats.firesOut >= 10) this.unlockAch('fires');
+  }
+  crewCost() { return this.st.fires.length * DISASTER.crew; }
+  putOut(n, paid) {
+    const st = this.st; n = Math.min(n, st.fires.length);
+    for (let k = 0; k < n; k++) { const f = st.fires.shift(); this.onFire[f.i] = 0; }
+    if (paid && n) { st.money -= n * DISASTER.crew; st.stats.crews += n; st.stats.firesOut += n; if (st.stats.crews >= 5) this.unlockAch('crews'); if (st.stats.firesOut >= 10) this.unlockAch('fires'); }
+    this.version++; return n;
+  }
+  sendCrews() {
+    const st = this.st; if (!st.fires.length) return 0;
+    const n = Math.min(st.fires.length, Math.max(0, Math.floor(st.money / DISASTER.crew)));
+    if (!n) { this.log('Not enough money to send a fire crew.', 'bad'); return 0; }
+    this.putOut(n, true);
+    this.log(n === 1 && !st.fires.length ? '🚒 The crew put the fire out.' : `🚒 Crews put out ${n} fire${n > 1 ? 's' : ''}.${st.fires.length ? ` ${st.fires.length} still burning: you ran short of money.` : ''}`, 'good');
+    return n;
+  }
+  broken() { return this.st.blds.filter(b => b.broken); }
+  repairCost(b) { return Math.round(BUILDINGS[b.t].cost * DISASTER.repair / 10) * 10; }
+  repairAll() {
+    let spent = 0, n = 0;
+    for (const b of this.broken()) { const c = this.repairCost(b); if (this.st.money < c) continue; this.st.money -= c; spent += c; b.broken = false; n++; }
+    if (!n) { if (this.broken().length) this.log('Not enough money for repairs yet.', 'bad'); return 0; }
+    this.st.stats.repairs += n; this.changed();
+    const left = this.broken().length;
+    this.log(`🔧 Repaired ${n} building${n > 1 ? 's' : ''} for $${spent.toLocaleString()}.${left ? ` ${left} still need repairs.` : ''}`, 'good');
+    if (!left && this.st.quaked) { this.unlockAch('quake'); this.st.quaked = false; }
+    return n;
   }
   stormHit() {
+    if (this.st.disasters === false) return;
     const i = this.randomBuilt(); if (i < 0) return;
     if (this.cov.fire[i] && this.rand() < 0.6) return;
     this.setLevel(i, this.lvl[i] - 1);
+  }
+  riversideBuilt() { return this.zoneList.filter(i => this.riverside[i] && this.lvl[i] > 0); }
+  flood() {
+    const st = this.st, hit = [];
+    for (const i of this.riversideBuilt()) {
+      if (this.rand() < 0.5) { this.setLevel(i, this.lvl[i] - 1); if (this.lvl[i] && this.rand() < 0.3) this.setLevel(i, this.lvl[i] - 1); }
+    }
+    for (const i of this.zoneList) if (this.riverside[i]) hit.push(i);
+    st.flood = { until: st.day + 20, t: hit }; this.syncFlood(); this.changed();
+  }
+  quake() {
+    const st = this.st;
+    const cand = st.blds.filter(b => { const d = BUILDINGS[b.t]; return !b.broken && (d.power || d.water || (d.cov && d.cov !== 'park')); });
+    const nb = Math.min(cand.length, 1 + ((this.rand() * 3) | 0));
+    for (let k = 0; k < nb; k++) { const j = (this.rand() * cand.length) | 0; cand[j].broken = true; cand.splice(j, 1); }
+    let hit = 0; for (let k = 0; k < 14; k++) { const i = this.randomBuilt(); if (i >= 0) { this.setLevel(i, this.lvl[i] - 1); hit++; } }
+    st.quaked = true; this.changed();
+    const cost = this.broken().reduce((a, b) => a + this.repairCost(b), 0);
+    this.log(`🫨 An earthquake shook ${st.name}! ${hit} buildings were damaged${nb ? ` and ${nb} facilit${nb > 1 ? 'ies are' : 'y is'} out of service. Repair ${nb > 1 ? 'them' : 'it'} for $${cost.toLocaleString()}` : ''}.`, 'alarm');
   }
 
   immRate() { const st = this.st; return (GROW.imm0 + GROW.immM * st.milestone) * clamp(st.hap / 65, 0.3, 1.4) * (this.effect('festival') ? 1.2 : 1); }
@@ -692,7 +759,10 @@ export class Sim {
     if (st.day < 300 || st.pending || st.effects.some(e => e.until > st.day && e.type !== 'grumble')) return;
     if (this.rand() > 0.075) return;
     const opts = [];
-    if (pop > 40) opts.push(['storm', 3]);
+    const dis = st.disasters !== false;
+    if (pop > 40) opts.push(['storm', dis ? 3 : 1]);
+    if (dis && st.milestone >= 2 && this.riversideBuilt().length >= 8) opts.push(['flood', 2]);
+    if (dis && st.milestone >= 4 && !this.broken().length) opts.push(['quake', 1]);
     if (pop > 100) opts.push(['festival', 3]);
     if (pop > 200) opts.push(['heat', 2]);
     if (pop > 300 && this.tot.rCov.park > 0.3) opts.push(['tourists', 2]);
@@ -722,6 +792,12 @@ export class Sim {
         else { this.addEffect('flu', 45); this.log('🤧 Flu season hit hard. More clinics would help next time.', 'bad'); }
         break;
       }
+      case 'flood': {
+        const n = this.riversideBuilt().length, cost = Math.max(500, Math.round(n * 30 / 50) * 50);
+        st.pending = { type: 'flood', cost, title: '🌧️ Flood warning', text: `Heavy rain is coming: the river and lakes will rise in a few days. ${n} buildings sit on the waterfront. Sandbagging costs $${cost.toLocaleString()}. Without it, about half of them will be damaged.`, yes: `Sandbag ($${cost.toLocaleString()})`, no: 'Take the risk' };
+        this.log('🌧️ Flood warning for the waterfront.', 'info'); break;
+      }
+      case 'quake': this.quake(); break;
       case 'fireworks': this.addEffect('fireworks', 30); this.log('🎆 A fireworks show lit up the sky. Everyone is cheerful.', 'good'); break;
     }
   }
@@ -733,6 +809,14 @@ export class Sim {
         this.st.money -= p.cost; this.addEffect('festival', 60); this.st.stats.festivals++; this.unlockAch('festival');
         this.log('🎉 The festival is on! Happiness is up.', 'good');
       } else { this.addEffect('grumble', 30); this.log('The festival was called off. A few people grumble.', 'info'); }
+    } else if (p.type === 'flood') {
+      if (yes && this.st.money >= p.cost) {
+        this.st.money -= p.cost; this.st.stats.sandbags++; this.unlockAch('sandbag');
+        this.log('🛟 The sandbags held. The river rose and fell without harm.', 'good');
+      } else {
+        const before = this.tot.pop; this.flood(); this.recount();
+        this.log(`🌊 The water rose over its banks. ${Math.max(0, before - this.tot.pop).toLocaleString()} residents lost their homes. The water will drain in 20 days.`, 'bad');
+      }
     }
   }
 
@@ -761,6 +845,7 @@ export class Sim {
     const st = this.st;
     const before = { pop: this.tot.pop, money: st.money, day: st.day, m: st.milestone };
     this.offline = true;
+    if (st.fires.length) this.putOut(st.fires.length, false);
     const days = months * DAYS_PER_MONTH;
     for (let d = 0; d < days; d++) this.tick();
     this.offline = false;
@@ -771,7 +856,8 @@ export class Sim {
 export function migrate(obj) {
   if (!obj || obj.id !== GAME_ID) throw new Error('Not a Little Town save');
   // v1 is the first format; later versions add fields here with defaults.
-  obj.stats = Object.assign({ firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0 }, obj.stats || {});
+  obj.stats = Object.assign({ firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0, crews: 0, repairs: 0, sandbags: 0, lost: 0 }, obj.stats || {});
+  obj.fires = obj.fires || []; if (obj.flood === undefined) obj.flood = null; if (obj.disasters == null) obj.disasters = true;
   obj.effects = obj.effects || []; obj.news = obj.news || []; obj.hist = obj.hist || []; obj.ach = obj.ach || {};
   obj.tax = Object.assign({ r: 9, c: 9, i: 9 }, obj.tax || {});
   if (obj.loan == null) obj.loan = 0;

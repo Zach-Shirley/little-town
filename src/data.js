@@ -76,6 +76,9 @@ export const MILESTONES = [
 
 export function plotPrice(owned) { return Math.round(6000 * Math.pow(1.3, Math.max(0, owned - 2)) / 100) * 100; }
 
+// Disasters: fires burn `burn` days and may spread; crews cost `crew` each; quake repairs cost `repair` of the build price.
+export const DISASTER = { burn: 18, spread: 0.06, maxFires: 20, crew: 150, repair: 0.3 };
+
 export const ACHIEVEMENTS = [
   { id: 'road', name: 'Groundbreaking', desc: 'Build your first road.' },
   { id: 'home', name: 'Welcome Home', desc: 'Your first residents move in.' },
@@ -103,4 +106,7 @@ export const ACHIEVEMENTS = [
   { id: 'spire', name: 'Reach for the Sky', desc: 'Build the Sky Spire.' },
   { id: 'avenue', name: 'Wide Load', desc: 'Build or upgrade to an Avenue.' },
   { id: 'flow', name: 'Smooth Commute', desc: 'No traffic jams with 10,000+ people.' },
+  { id: 'crews', name: 'First Responders', desc: 'Send fire crews to 5 fires.' },
+  { id: 'sandbag', name: 'High and Dry', desc: 'Sandbag the waterfront before a flood.' },
+  { id: 'quake', name: 'Back on Its Feet', desc: 'Repair everything an earthquake broke.' },
 ];

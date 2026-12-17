@@ -7,7 +7,9 @@ A compact city-building sim for the browser. Lay roads, zone homes, shops and wo
 - Roads carry power and water; zones grow on their own when the demand bars say people want them.
 - Parks, schools, clinics, fire and police cover circles that raise land value and happiness. Land value lets buildings grow taller.
 - Ten milestones unlock buildings, taller levels and land plots to buy. Taxes, upkeep and an optional loan make up the budget.
-- Storms, festivals, heat waves, flu seasons, tourists and fires keep things lively.
+- Storms, festivals, heat waves, flu seasons and tourists keep things lively.
+- Disasters need a response: fires spread until a station covers them or you send crews, floods hit the waterfront unless you sandbag, and earthquakes knock out facilities until you repair them. They can be turned off in the menu.
+- Traffic and avenue upgrades, plus a day and night cycle with lit windows and streetlights.
 - Pause, 1x, 2x and 3x speeds. Saves in your browser, with capped catch-up while you are away.
 - Works with mouse and keyboard or touch (drag to build, two fingers to pan and zoom).
 
@@ -16,7 +18,7 @@ No build step: it is plain HTML, CSS and JavaScript modules.
 ## Development
 
 - `node tools/serve.mjs` serves the game at http://127.0.0.1:5741/
-- `node tools/mayor.mjs [seed] [years]` runs the headless simulated mayor and prints when each milestone lands.
+- `node tools/mayor.mjs [seed] [years]` runs the headless simulated mayor and prints when each milestone lands (`RESPOND=0` for a mayor who never answers disasters).
 - `node tools/play.mjs desktop|mobile <outdir>` runs a muted headless browser play-test (needs Playwright).
 
 Storage keys are prefixed `little-town:`. All paths are relative, so the game also runs under `/play/little-town/`.

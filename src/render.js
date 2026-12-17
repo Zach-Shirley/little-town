@@ -316,6 +316,7 @@ export class Renderer {
     this.drawNight(ctx);
     this.drawPlotBorders(ctx);
     if (this.overlay) this.drawOverlay(ctx);
+    this.drawDisasters(ctx, dt, speed);
     this.drawLife(ctx, dt, speed);
     this.drawStatus(ctx);
     this.drawPreview(ctx);
@@ -446,6 +447,39 @@ export class Renderer {
       ctx.fillText(ic, bx, by + 1);
     }
   }
+  // live fires, flood water, damaged facilities: few tiles, drawn each frame
+  drawDisasters(ctx, dt, speed) {
+    const s = this.sim, st = s.st, { tx0, tx1, ty0, ty1 } = this.view;
+    const inView = i => { const x = i % MAP_W, y = (i / MAP_W) | 0; return x >= tx0 - 1 && x <= tx1 + 1 && y >= ty0 - 1 && y <= ty1 + 1; };
+    if (st.flood) {
+      ctx.fillStyle = `rgba(80,155,235,${0.58 + Math.sin(this.t * 2) * 0.06})`;
+      for (const i of st.flood.t) if (inView(i)) ctx.fillRect((i % MAP_W) * TILE, ((i / MAP_W) | 0) * TILE, TILE, TILE);
+    }
+    for (const b of st.blds) {
+      if (!b.broken) continue;
+      const sz = BUILDINGS[b.t].size * TILE, x = b.x * TILE, y = b.y * TILE;
+      ctx.fillStyle = 'rgba(30,25,20,0.45)'; ctx.fillRect(x, y, sz, sz);
+      ctx.strokeStyle = 'rgba(255,190,60,0.9)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(x + 1, y + 1, sz - 2, sz - 2); ctx.setLineDash([]);
+      ctx.font = '16px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('🔧', x + sz / 2, y + sz / 2 + Math.sin(this.t * 3) * 2);
+    }
+    if (!st.fires.length) return;
+    const run = speed > 0 ? dt : dt * 0.3;
+    for (const f of st.fires) {
+      if (!inView(f.i)) continue;
+      const x = (f.i % MAP_W) * TILE, y = ((f.i / MAP_W) | 0) * TILE, L = s.lvl[f.i], h = 8 + L * 3;
+      ctx.fillStyle = 'rgba(40,20,10,0.35)'; ctx.fillRect(x + 3, y + 3, TILE - 6, TILE - 6);
+      for (let k = 0; k < 4; k++) { // flickering tongues of flame
+        const fx = x + 7 + k * 6, ph = this.t * 9 + k * 1.7 + f.i, fh = h * (0.7 + 0.3 * Math.sin(ph)) * (k === 1 || k === 2 ? 1.2 : 0.85);
+        ctx.fillStyle = '#ff6a1f'; ctx.beginPath(); ctx.moveTo(fx - 4, y + 22); ctx.quadraticCurveTo(fx - 3, y + 22 - fh * 0.6, fx + Math.sin(ph) * 2, y + 22 - fh); ctx.quadraticCurveTo(fx + 3, y + 22 - fh * 0.6, fx + 4, y + 22); ctx.fill();
+        ctx.fillStyle = '#ffd34a'; ctx.beginPath(); ctx.moveTo(fx - 2, y + 22); ctx.quadraticCurveTo(fx, y + 22 - fh * 0.55, fx + 2, y + 22); ctx.fill();
+      }
+      if (Math.random() < run * 8) this.smoke.push({ x: x + 8 + Math.random() * 16, y: y + 22 - h, a: 0.9, r: 3, dark: 1 });
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + this.dark * 0.5;
+      ctx.drawImage(this.glow, x - 16, y - 18, TILE + 32, TILE + 32);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    }
+  }
   // cars, smoke, turbines
   drawLife(ctx, dt, speed) {
     const s = this.sim, { tx0, tx1, ty0, ty1 } = this.view;
@@ -504,7 +538,7 @@ export class Renderer {
     for (let k = this.smoke.length - 1; k >= 0; k--) {
       const p = this.smoke[k]; p.y -= run * 9; p.x += run * 4; p.r += run * 3; p.a -= run * 0.45;
       if (p.a <= 0) { this.smoke.splice(k, 1); continue; }
-      ctx.fillStyle = `rgba(200,200,205,${p.a * 0.5})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+      ctx.fillStyle = p.dark ? `rgba(70,64,60,${p.a * 0.6})` : `rgba(200,200,205,${p.a * 0.5})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
     }
     if (this.smoke.length > 200) this.smoke.splice(0, this.smoke.length - 200);
   }

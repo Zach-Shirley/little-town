@@ -280,6 +280,13 @@ function inspect(x, y) {
   if (!sim.inb(x, y)) { hideInfo(); return; }
   infoTile = sim.idx(x, y); renderInfo(); sfx.click();
 }
+let lastAlerts = '';
+function respond(kind) {
+  if (kind === 'fire') { if (sim.sendCrews()) sfx.build(); }
+  else if (kind === 'fix') { if (sim.repairAll()) sfx.build(); }
+  R.forceRefresh = true; drainMsgs(); if (infoTile >= 0) renderInfo();
+}
+$('alerts').addEventListener('click', e => { const b = e.target.closest('button[data-act]'); if (!b) return; respond(b.dataset.act); });
 function hideInfo() { infoTile = -1; $('info').hidden = true; R.hover = null; if (tool.id === 'inspect') R.preview = null; }
 function renderInfo() {
   const i = infoTile; if (i < 0) return;
@@ -296,6 +303,8 @@ function renderInfo() {
     if (L) h += row('Power / Water', `${yesno(sim.pow[i])} ${yesno(sim.wat[i])}`);
     h += row('Road access', yesno(sim.acc[i] >= 0)) + row('Land value', sim.lv[i]) + row('Pollution', Math.round(sim.pol[i])) + row('Covered by', covs);
     note = sim.growthBlocker(i); ok = note === 'Growing.' || note === 'Fully grown.';
+    if (sim.onFire[i]) { title = '🔥 On fire!'; note = `Burning. It will be lost unless a crew puts it out. A fire station nearby does this for free.`; ok = false; act = `<div class="act"><button class="btn pri" id="i-crew">🚒 Send crews · ${money(sim.crewCost())}</button></div>`; }
+    else if (sim.wet[i]) { note = 'Flooded. Nothing grows here until the water drains.'; ok = false; }
   } else if (k === K.BLD || k === K.PART) {
     const n = sim.bidx[i], b = sim.st.blds[n], d = BUILDINGS[b.t];
     title = `${d.icon} ${d.name}`;
@@ -309,6 +318,7 @@ function renderInfo() {
     if (!d.power && !d.water) h += row('Power / Water', `${yesno(sim.pow[i])} ${yesno(sim.wat[i])}`);
     note = conn ? d.desc : 'Needs to touch a road to work.'; ok = conn;
     act = `<div class="act"><button class="btn" id="i-del">Demolish</button></div>`;
+    if (b.broken) { title = '🔧 ' + d.name + ' (damaged)'; note = 'Damaged in the earthquake. Out of service until repaired.'; ok = false; act = `<div class="act"><button class="btn pri" id="i-fix" ${sim.st.money < sim.repairCost(b) ? 'disabled' : ''}>🔧 Repair · ${money(sim.repairCost(b))}</button><button class="btn" id="i-del">Demolish</button></div>`; }
   } else if (k === K.ROAD) {
     const av = sim.rlv[i] === 1;
     title = (sim.terrain[i] === T.WATER ? '🌉 ' : av ? '🚦 ' : '🛣️ ') + (av ? 'Avenue' : 'Road') + (sim.terrain[i] === T.WATER ? ' bridge' : '');
@@ -317,8 +327,6 @@ function renderInfo() {
     if (cg > 1.5) { note = 'Jammed! Nearby buildings cannot grow past level 3. Upgrade it with 🚦 Avenue or add transit.'; act = ''; }
     else if (cg > 1) { note = 'Busy. Upgrading to an Avenue triples capacity.'; }
     else { note = 'Roads carry power and water to buildings within 2 tiles.'; ok = true; }
-    $('info').dataset.k = 'road';
-    note = 'Roads carry power and water to buildings within 2 tiles.'; ok = true;
   } else {
     title = ['🌱 Open grass', '🌊 Water', '🌲 Forest', '🏖️ Sand'][sim.terrain[i]];
     if (sim.terrain[i] !== T.WATER) h += row('Land value', sim.lv[i]) + row('Covered by', covs);
@@ -328,6 +336,8 @@ function renderInfo() {
   $('info').innerHTML = `<h3><span>${title}</span><button class="x" id="i-x">×</button></h3>${h}${note ? `<div class="note${ok ? ' ok' : ''}">${note}</div>` : ''}${act}`;
   $('info').hidden = false;
   $('i-x').onclick = hideInfo;
+  if ($('i-crew')) $('i-crew').onclick = () => { respond('fire'); };
+  if ($('i-fix')) $('i-fix').onclick = () => { const b = sim.st.blds[sim.bidx[i]]; const c = sim.repairCost(b); if (sim.st.money >= c) { sim.st.money -= c; b.broken = false; sim.st.stats.repairs++; sim.changed(); if (!sim.broken().length && sim.st.quaked) { sim.unlockAch('quake'); sim.st.quaked = false; } sfx.build(); R.forceRefresh = true; renderInfo(); } };
   if ($('i-del')) $('i-del').onclick = () => { sim.bulldozeTiles([[x, y]]); sfx.bulldoze(); hideInfo(); R.forceRefresh = true; };
   R.hover = { x, y, size: 1 };
   if (k === K.BLD || k === K.PART) { const b = sim.st.blds[sim.bidx[i]], d = BUILDINGS[b.t]; R.hover = { x: b.x, y: b.y, size: d.size }; R.preview = d.r ? { radius: d.r, cx: b.x + d.size / 2, cy: b.y + d.size / 2 } : null; }
@@ -458,10 +468,11 @@ function drawChart(cv) {
 function menuPanel() {
   const st = sim.st;
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
-    <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-new">🆕 New town</button></div>
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.3.</p>`);
+    <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town</button></div>
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.4.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
+  $('mn-dis').onclick = () => { st.disasters = st.disasters === false; if (!st.disasters) { sim.putOut(st.fires.length, false); } $('mn-dis').textContent = st.disasters ? '🔥 Disasters: on' : '🕊️ Disasters: off'; save(); };
   $('mn-stats').onclick = () => { $('modal').hidden = true; statsPanel(); };
   $('mn-help').onclick = () => { $('modal').hidden = true; helpPanel(); };
   $('mn-ren').onclick = () => {
@@ -482,6 +493,7 @@ function helpPanel() {
     <p><b>3. Power and water.</b> Place a turbine and a water tower touching a road. They flow along connected roads. Small houses grow without them, but nothing grows past level 1.</p>
     <p><b>4. Services.</b> Parks, schools, clinics, fire and police cover a circle. They raise land value and happiness, and land value lets buildings grow taller.</p>
     <p><b>Traffic.</b> Busy roads jam as buildings grow. Jammed roads stop buildings near them growing past level 3 and annoy residents. Upgrade with 🚦 Avenue (unlocks at Town) or add bus and metro coverage.</p>
+    <p><b>Disasters.</b> Fires spread unless a fire station covers them: tap the red 🔥 alert to send crews. Floods hit the waterfront: sandbag when warned. Earthquakes break facilities: tap 🔧 to repair. The game drops to 1× when one hits. You can turn disasters off in ☰ Menu.</p>
     <p><b>5. Grow.</b> Milestones unlock buildings, taller levels and land plots to buy with 🗺️ Land. Keep an eye on the 💰 Budget.</p>
     <p><b>Controls.</b> Drag with 🔍 Look to move the map, scroll or pinch to zoom, two fingers to pan while building. Keys: Space pause, 1 2 3 speed, R road, U avenue, H S W zones, B clear, L land, V view, M mute.</p>`);
   $('m-x').onclick = closeModal;
@@ -513,6 +525,8 @@ function updateHud(force) {
   else { $('goal-text').textContent = `${MILESTONES[st.milestone].name} · ${fmt(t.pop)} people`; $('goal-fill').style.width = '100%'; }
   // alerts
   const u = sim.util, al = [];
+  if (st.fires.length) al.push(`<button data-act="fire">🔥 ${st.fires.length} on fire · 🚒 Send crews ${money(sim.crewCost())}</button>`);
+  const brk = sim.broken(); if (brk.length) al.push(`<button data-act="fix">🔧 ${brk.length} damaged · Repair ${money(brk.reduce((a, b) => a + sim.repairCost(b), 0))}</button>`);
   if (u.outP > 0) al.push(`⚡ ${u.outP} building${u.outP > 1 ? 's' : ''} without power`);
   if (u.outW > 0) al.push(`💧 ${u.outW} building${u.outW > 1 ? 's' : ''} without water`);
   if (st.money < 0) al.push('💸 You are in debt. Raise taxes or cut costs.');
@@ -526,7 +540,8 @@ function updateHud(force) {
     for (const [k, z, n] of names) if (sim.demand[k] > 0.25 && st.day > 20 && !emptyLots(z)) hints.push(`${n} are in demand: zone more`);
   }
   if (st.plotAllow > 0) hints.push(`🗺️ ${st.plotAllow} land plot${st.plotAllow > 1 ? 's' : ''} ready to buy`);
-  $('alerts').innerHTML = al.slice(0, 3).map(a => `<div>${a}</div>`).join('') + hints.slice(0, 3 - Math.min(3, al.length)).map(a => `<div class="hint">${a}</div>`).join('');
+  const ah = al.slice(0, 3).map(a => a.startsWith('<button') ? a : `<div>${a}</div>`).join('') + hints.slice(0, 3 - Math.min(3, al.length)).map(a => `<div class="hint">${a}</div>`).join('');
+  if (ah !== lastAlerts) { lastAlerts = ah; $('alerts').innerHTML = ah; }
   if (infoTile >= 0 && now % 1000 < 220) renderInfo();
 }
 const TUT = [
@@ -562,6 +577,11 @@ function drainMsgs() {
   }
   for (const m of batch) {
     if (m.kind === 'milestone' || m.kind === 'ach') continue;
+    if (m.kind === 'alarm') { // a disaster: drop to normal speed so there is time to respond
+      queueToast(m.text, 'bad', 6000); sfx.alert();
+      if (speed > 1) { setSpeed(1); queueToast('Slowed to 1× so you can respond.', 'info', 2500); }
+      continue;
+    }
     queueToast(m.text, m.kind, 4200);
     if (m.kind === 'bad') sfx.alert();
   }
