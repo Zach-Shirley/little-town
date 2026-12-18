@@ -110,7 +110,7 @@ export const SCENARIOS = [
   { id: 'boomtown', icon: '🚀', name: 'Boomtown', desc: 'Investors are watching. Reach Small City within 11 years.', goal: 4, years: 11 },
   { id: 'green', icon: '🌱', name: 'Green Valley', desc: 'Coal plants are banned here. Reach City within 20 years.', goal: 5, years: 20, noCoal: true },
   { id: 'crossroads', icon: '🧭', name: 'Crossroads', desc: 'Link all four neighbouring towns by road and reach Small City within 14 years. You start with $25,000 and 2 extra land plots to buy.', money: 25000, goal: 4, years: 14, links: 4, plots: 2 },
-  { id: 'stormy', icon: '⛈️', name: 'Stormy Shores', desc: 'Fires, storms and floods come three times as often and start early. Reach Large Town within 5 years.', goal: 3, years: 5, dis: 3 },
+  { id: 'stormy', icon: '⛈️', name: 'Stormy Shores', desc: 'Fires, storms and floods come three times as often and start early. Reach Large Town within 6 years.', goal: 3, years: 6, dis: 3 },
 ];
 
 export const ACHIEVEMENTS = [

@@ -511,7 +511,7 @@ function menuPanel() {
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town or challenge</button></div>
     ${sim.scen ? `<p style="margin-top:12px;font-size:13px">${sim.scen.icon} <b>${sim.scen.name}</b>: ${sim.scen.desc} ${st.scen.done === 'won' ? '✅ Completed in ' + yrs(st.scen.at) + '.' : st.scen.done === 'lost' ? '⏱️ Time ran out.' : ''}</p>` : ''}
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.12.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.13.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   if (sim.scen && sim.scen.dis && !st.scen.done) { $('mn-dis').disabled = true; $('mn-dis').title = 'Disasters are part of this challenge'; }
@@ -541,7 +541,7 @@ function helpPanel() {
 }
 
 // ---------- top bar, hud, tutorial ----------
-const dateStr = d => `${MONTHS[Math.floor(d / 30) % 12]} Y${Math.floor(d / 360) + 1}`;
+const dateStr = d => { d += (sim.st.m0 || 0) * 30; return `${MONTHS[Math.floor(d / 30) % 12]} Y${Math.floor(d / 360) + 1}`; };
 function setSpeed(s, silent) {
   if (s > 0) prevSpeed = s;
   speed = s;

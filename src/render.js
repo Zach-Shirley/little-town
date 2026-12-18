@@ -16,8 +16,8 @@ function shade(hex, f) { // f<0 darker, f>0 lighter
 }
 const GRASS = ['#8fcf6e', '#8ccc6b', '#91d170', '#8dcd6c'];
 // ground by season: winter snow, spring fresh, summer, autumn gold
-const GRASS_S = [['#e4ebef', '#dde6eb', '#e8eef1', '#d9e3e8'], ['#93d573', '#90d270', '#96d775', '#8fd36f'], GRASS, ['#b5c36a', '#adbe66', '#bcc670', '#a9b962']];
-const LAWN_S = ['#dfe8ec', '#a3dc89', '#9fd685', '#bcc777'], PARK_S = ['#d5e2e6', '#82d06e', '#7cc96a', '#a6bd62'];
+const GRASS_S = [['#e4ebef', '#dde6eb', '#e8eef1', '#d9e3e8'], ['#93d573', '#90d270', '#96d775', '#8fd36f'], GRASS, ['#acc56c', '#a6c168', '#b1c971', '#a2bd64']];
+const LAWN_S = ['#dfe8ec', '#a3dc89', '#9fd685', '#b3cd7c'], PARK_S = ['#d5e2e6', '#82d06e', '#7cc96a', '#9cc264'];
 const ROOF_R = ['#d4604a', '#b8553f', '#5d6f8a', '#8a5a44', '#c97b3c', '#6b8f5e'];
 const WALL_R = ['#f4ead8', '#efe2cc', '#e9eef2', '#f6dfc9', '#e8e0d0'];
 const AWN = ['#e05a4f', '#3f9be0', '#f2b13a', '#5cbf7a', '#a974d6'];
@@ -68,7 +68,7 @@ export class Renderer {
     return v;
   }
   refreshSigs() {
-    const s = this.sim; this.sea = this.seasons === false ? 2 : seasonOf(Math.floor(s.st.day / 30) % 12);
+    const s = this.sim; this.sea = this.seasons === false ? 2 : seasonOf(Math.floor(s.cal / 30) % 12);
     for (let cy = 0; cy < NCY; cy++) for (let cx = 0; cx < NCX; cx++) {
       let h = 0;
       for (let y = cy * CH; y < cy * CH + CH; y++) for (let x = cx * CH; x < cx * CH + CH; x++) {
@@ -435,7 +435,7 @@ export class Renderer {
     const want = c.z * dpr > 1.4 ? 2 : c.z * dpr > 0.7 ? 1 : 0.5;
     if (want !== this.bucket) { this.bucket = want; this.lastVersion = -1; }
     const ps = s.st.plots.join('');
-    const sea = this.seasons === false ? 2 : seasonOf(Math.floor(s.st.day / 30) % 12); if (sea !== this.sea) this.lastVersion = -1;
+    const sea = this.seasons === false ? 2 : seasonOf(Math.floor(s.cal / 30) % 12); if (sea !== this.sea) this.lastVersion = -1;
     if ((s.version !== this.lastVersion && (this.t - (this._lastRef || 0) > 0.12 || this.forceRefresh || this.lastVersion < 0)) || this._plotsSig !== ps) {
       this.refreshSigs(); this.lastVersion = s.version; this._plotsSig = ps; this._lastRef = this.t; this.forceRefresh = false;
     }

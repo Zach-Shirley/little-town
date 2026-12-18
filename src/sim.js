@@ -78,7 +78,7 @@ export function newState(seed, name, scenId) {
   plots[1 * PLOTS_X + 1] = 1; plots[1 * PLOTS_X + 2] = 1;
   return {
     v: SAVE_VERSION, id: GAME_ID, seed, rng: m.rng ^ 0x5bd1e995, name: name || 'Little Town',
-    day: 0, money: sc && sc.money ? sc.money : 15000, scen: sc ? { id: sc.id, done: null, at: 0 } : null, tax: { r: 9, c: 9, i: 9 }, loan: 0,
+    day: 0, m0: 2, money: sc && sc.money ? sc.money : 15000, scen: sc ? { id: sc.id, done: null, at: 0 } : null, tax: { r: 9, c: 9, i: 9 }, loan: 0,
     milestone: 0, plotAllow: sc && sc.plots ? sc.plots : 0, plots, hap: 60, imm: 150,
     blds: [], ach: {}, effects: [], pending: null, news: [], hist: [],
     stats: { firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0, crews: 0, repairs: 0, sandbags: 0, lost: 0 },
@@ -153,8 +153,10 @@ export class Sim {
   inb(x, y) { return x >= 0 && y >= 0 && x < MAP_W && y < MAP_H; }
   plotOf(x, y) { return Math.floor(y / PLOT) * PLOTS_X + Math.floor(x / PLOT); }
   owned(x, y) { return this.inb(x, y) && this.st.plots[this.plotOf(x, y)] === 1; }
-  get season() { return SEASONS[seasonOf(Math.floor(this.st.day / 30) % 12)]; }
-  get date() { const d = this.st.day; return { y: Math.floor(d / 360) + 1, m: Math.floor(d / 30) % 12, d: d % 30 + 1 }; }
+  // calendar day: new games start in March (m0 = 2); saves from before v1.13 start in January
+  get cal() { return this.st.day + (this.st.m0 || 0) * 30; }
+  get season() { return SEASONS[seasonOf(Math.floor(this.cal / 30) % 12)]; }
+  get date() { const d = this.cal; return { y: Math.floor(d / 360) + 1, m: Math.floor(d / 30) % 12, d: d % 30 + 1 }; }
   unlocked(type) { if (type === 'coal' && this.scen && this.scen.noCoal) return false; return BUILDINGS[type].m <= this.st.milestone; }
 
   rebuildBidx() {
@@ -616,7 +618,7 @@ export class Sim {
 
   // ---------- seasons ----------
   seasonTurn() {
-    const m = Math.floor(this.st.day / 30) % 12, sea = this.season;
+    const m = Math.floor(this.cal / 30) % 12, sea = this.season;
     if (this._sea !== undefined && this._sea !== sea.id) { this.dirty = true; this.recalc(); this.log(`${sea.icon} ${sea.name} is here. ${sea.desc}`, 'info'); }
     this._sea = sea.id;
     // a month before winter or summer, warn if the supply is thin
