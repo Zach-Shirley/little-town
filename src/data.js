@@ -83,6 +83,9 @@ export const SEASONS = [
   { id: 'autumn', icon: '🍂', name: 'Autumn', pw: 1, wm: 1, imm: 1, c: 0, i: 0.08, desc: 'Harvest time: workshops are busier.' },
 ];
 export const seasonOf = m => Math.floor(((m + 1) % 12) / 3);
+// Frostvale: winter runs Nov-Mar and bites harder
+export const FROST_WINTER = { ...SEASONS[0], name: 'Hard winter', pw: 1.35, imm: 0.8, desc: 'Homes use 35% more power for heating, and fewer people move in.' };
+export const frostSeasonOf = m => m >= 10 || m <= 2 ? 0 : m <= 4 ? 1 : m <= 7 ? 2 : 3;
 export function plotPrice(owned) { return Math.round(6000 * Math.pow(1.3, Math.max(0, owned - 2)) / 100) * 100; }
 
 // Disasters: fires burn `burn` days and may spread; crews cost `crew` each; quake repairs cost `repair` of the build price.
@@ -109,7 +112,8 @@ export const SCENARIOS = [
   { id: 'shoestring', icon: '🪙', name: 'Shoestring', desc: 'Start with only $3,000. Reach Large Town within 7 years.', money: 3000, goal: 3, years: 7 },
   { id: 'boomtown', icon: '🚀', name: 'Boomtown', desc: 'Investors are watching. Reach Small City within 11 years.', goal: 4, years: 11 },
   { id: 'green', icon: '🌱', name: 'Green Valley', desc: 'Coal plants are banned here. Reach City within 20 years.', goal: 5, years: 20, noCoal: true },
-  { id: 'crossroads', icon: '🧭', name: 'Crossroads', desc: 'Link all four neighbouring towns by road and reach Small City within 14 years. You start with $25,000 and 2 extra land plots to buy.', money: 25000, goal: 4, years: 14, links: 4, plots: 2 },
+  { id: 'crossroads', icon: '🧭', name: 'Crossroads', desc: 'Link all four neighbouring towns by road and reach Small City within 15 years. You start with $25,000 and 2 extra land plots to buy.', money: 25000, goal: 4, years: 15, links: 4, plots: 2 },
+  { id: 'frost', icon: '🏔️', name: 'Frostvale', desc: 'Winters here run from November to March: homes use 35% more power for heating and fewer people move in. You start as the snow arrives. Reach Large Town within 6 years.', goal: 3, years: 6, frost: true, m0: 10 },
   { id: 'stormy', icon: '⛈️', name: 'Stormy Shores', desc: 'Fires, storms and floods come three times as often and start early. Reach Large Town within 6 years.', goal: 3, years: 6, dis: 3 },
 ];
 
@@ -146,6 +150,7 @@ export const ACHIEVEMENTS = [
   { id: 'challenge', name: 'Challenger', desc: 'Complete a challenge scenario.' },
   { id: 'neighbour', name: 'Good Neighbours', desc: 'Link a road to a neighbouring town.' },
   { id: 'crossroads', name: 'Crossroads', desc: 'Link all four neighbouring towns.' },
+  { id: 'thaw', name: 'Thaw', desc: 'Win the Frostvale challenge.' },
   { id: 'commuters', name: 'All Aboard', desc: 'Bring 500 commuters by train in one month.' },
   { id: 'exporter', name: 'Exporter', desc: 'Earn $500 in one month selling power and water.' },
 ];

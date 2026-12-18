@@ -1,5 +1,5 @@
 // Little Town renderer: top-down map with soft oblique buildings, cached in 16x16 chunks.
-import { MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, T, K, Z, BUILDINGS, plotPrice, seasonOf } from './data.js';
+import { MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, T, K, Z, BUILDINGS, plotPrice } from './data.js';
 
 export const TILE = 32;
 const CH = 16; // chunk size in tiles
@@ -68,7 +68,7 @@ export class Renderer {
     return v;
   }
   refreshSigs() {
-    const s = this.sim; this.sea = this.seasons === false ? 2 : seasonOf(Math.floor(s.cal / 30) % 12);
+    const s = this.sim; this.sea = this.seasons === false ? 2 : s.seasonIdx;
     for (let cy = 0; cy < NCY; cy++) for (let cx = 0; cx < NCX; cx++) {
       let h = 0;
       for (let y = cy * CH; y < cy * CH + CH; y++) for (let x = cx * CH; x < cx * CH + CH; x++) {
@@ -120,7 +120,7 @@ export class Renderer {
       if (y > 0 && s.terrain[i - MAP_W] !== T.WATER) g.fillRect(px, py, TILE, 2);
       if (y < MAP_H - 1 && s.terrain[i + MAP_W] !== T.WATER) g.fillRect(px, py + TILE - 2, TILE, 2);
     } else {
-      g.fillStyle = t === T.SAND ? (h < 0.5 ? '#e9d9a6' : '#e4d39e') : GRASS_S[this.sea ?? 2][(h * 4) | 0];
+      g.fillStyle = t === T.SAND ? (this.sea === 0 ? (h < 0.5 ? '#e8e6df' : '#e2e0d8') : h < 0.5 ? '#e9d9a6' : '#e4d39e') : GRASS_S[this.sea ?? 2][(h * 4) | 0];
       g.fillRect(px, py, TILE, TILE);
       if (t !== T.SAND && h > 0.6) { g.fillStyle = this.sea === 0 ? 'rgba(150,170,185,0.25)' : 'rgba(60,120,50,0.25)'; g.fillRect(px + hash(i, 3) * 26, py + hash(i, 4) * 26, 3, 3); }
       if (t === T.GRASS && k === K.EMPTY && this.sea !== 0 && h > (this.sea === 1 ? 0.9 : 0.955)) { g.fillStyle = this.sea === 1 ? (h > 0.95 ? '#f4a6c8' : '#fff1f6') : this.sea === 3 ? (h > 0.98 ? '#e0703a' : '#f2b04a') : h > 0.98 ? '#f2c94c' : '#f3f0e6'; for (let q = 0; q < 3; q++) g.fillRect(px + 6 + hash(i, q + 50) * 20, py + 6 + hash(i, q + 60) * 20, 2, 2); }
@@ -435,7 +435,7 @@ export class Renderer {
     const want = c.z * dpr > 1.4 ? 2 : c.z * dpr > 0.7 ? 1 : 0.5;
     if (want !== this.bucket) { this.bucket = want; this.lastVersion = -1; }
     const ps = s.st.plots.join('');
-    const sea = this.seasons === false ? 2 : seasonOf(Math.floor(s.cal / 30) % 12); if (sea !== this.sea) this.lastVersion = -1;
+    const sea = this.seasons === false ? 2 : s.seasonIdx; if (sea !== this.sea) this.lastVersion = -1;
     if ((s.version !== this.lastVersion && (this.t - (this._lastRef || 0) > 0.12 || this.forceRefresh || this.lastVersion < 0)) || this._plotsSig !== ps) {
       this.refreshSigs(); this.lastVersion = s.version; this._plotsSig = ps; this._lastRef = this.t; this.forceRefresh = false;
     }

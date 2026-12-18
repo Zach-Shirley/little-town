@@ -1,7 +1,7 @@
 // Little Town simulation. Pure logic, no DOM: the game and the headless mayor both use it.
 import {
   MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, DAYS_PER_MONTH, T, K, Z, ZCAP, LEVEL_REQ, IND_REQ,
-  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, SCENARIOS, ACHIEVEMENTS, TRANSIT, TRADE, NEIGHBOUR_ROLES, NEIGHBOUR_NAMES, EDGE_NAMES, plotPrice, SEASONS, seasonOf, SAVE_VERSION, GAME_ID,
+  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, SCENARIOS, ACHIEVEMENTS, TRANSIT, TRADE, NEIGHBOUR_ROLES, NEIGHBOUR_NAMES, EDGE_NAMES, plotPrice, SEASONS, seasonOf, FROST_WINTER, frostSeasonOf, SAVE_VERSION, GAME_ID,
 } from './data.js';
 
 const N = MAP_W * MAP_H;
@@ -78,7 +78,7 @@ export function newState(seed, name, scenId) {
   plots[1 * PLOTS_X + 1] = 1; plots[1 * PLOTS_X + 2] = 1;
   return {
     v: SAVE_VERSION, id: GAME_ID, seed, rng: m.rng ^ 0x5bd1e995, name: name || 'Little Town',
-    day: 0, m0: 2, money: sc && sc.money ? sc.money : 15000, scen: sc ? { id: sc.id, done: null, at: 0 } : null, tax: { r: 9, c: 9, i: 9 }, loan: 0,
+    day: 0, m0: sc && sc.m0 != null ? sc.m0 : 2, money: sc && sc.money ? sc.money : 15000, scen: sc ? { id: sc.id, done: null, at: 0 } : null, tax: { r: 9, c: 9, i: 9 }, loan: 0,
     milestone: 0, plotAllow: sc && sc.plots ? sc.plots : 0, plots, hap: 60, imm: 150,
     blds: [], ach: {}, effects: [], pending: null, news: [], hist: [],
     stats: { firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0, crews: 0, repairs: 0, sandbags: 0, lost: 0 },
@@ -155,7 +155,8 @@ export class Sim {
   owned(x, y) { return this.inb(x, y) && this.st.plots[this.plotOf(x, y)] === 1; }
   // calendar day: new games start in March (m0 = 2); saves from before v1.13 start in January
   get cal() { return this.st.day + (this.st.m0 || 0) * 30; }
-  get season() { return SEASONS[seasonOf(Math.floor(this.cal / 30) % 12)]; }
+  get seasonIdx() { const m = Math.floor(this.cal / 30) % 12, sc = this.scen; return sc && sc.frost ? frostSeasonOf(m) : seasonOf(m); }
+  get season() { const k = this.seasonIdx, sc = this.scen; return k === 0 && sc && sc.frost ? FROST_WINTER : SEASONS[k]; }
   get date() { const d = this.cal; return { y: Math.floor(d / 360) + 1, m: Math.floor(d / 30) % 12, d: d % 30 + 1 }; }
   unlocked(type) { if (type === 'coal' && this.scen && this.scen.noCoal) return false; return BUILDINGS[type].m <= this.st.milestone; }
 
@@ -623,7 +624,7 @@ export class Sim {
     this._sea = sea.id;
     // a month before winter or summer, warn if the supply is thin
     const u = this.util, pop = this.tot.pop; if (!u || pop < 60) return;
-    if (m === 10 && u.pS > 0 && u.pD * 1.12 > u.pS) this.log('❄️ Winter starts next month and homes will need more power for heating. Your power supply is close to its limit.', 'bad');
+    if (m === (this.scen && this.scen.frost ? 9 : 10) && u.pS > 0 && u.pD * (this.scen && this.scen.frost ? 1.25 : 1.12) > u.pS) this.log('❄️ Winter starts next month and homes will need more power for heating. Your power supply is close to its limit.', 'bad');
     if (m === 4 && u.wS > 0 && u.wD * 1.15 > u.wS) this.log('☀️ Summer starts next month and water use will rise. Your water supply is close to its limit.', 'bad');
   }
   // ---------- time ----------
@@ -905,7 +906,7 @@ export class Sim {
   checkScenario() {
     const st = this.st, sc = this.scen; if (!sc || st.scen.done) return;
     if (st.milestone >= sc.goal && this.linkCount() >= (sc.links || 0)) {
-      st.scen.done = 'won'; st.scen.at = st.day; this.unlockAch('challenge');
+      st.scen.done = 'won'; st.scen.at = st.day; this.unlockAch('challenge'); if (sc.frost) this.unlockAch('thaw');
       this.msgs.push({ text: `🏁 Challenge complete: ${sc.name}!`, kind: 'scen', at: -1 });
     } else if (st.day >= sc.years * 360) {
       st.scen.done = 'lost'; st.scen.at = st.day;

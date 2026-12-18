@@ -113,6 +113,9 @@ export class Mayor {
       if (st.money > price + 800) this.buyLand(true); else saving = st.day > 360;
     }
     const u = s.util;
+    // like a player: borrow for a power plant when short and broke, repay when comfortable
+    if (u.pS < u.pD && st.money < BUILDINGS.wind.cost + 600) s.borrow(BUILDINGS.wind.cost + 600 - Math.max(0, Math.floor(st.money)));
+    if (st.loan > 0 && st.money > 20000) s.repay(st.money - 15000);
     // utilities
     if (u.pS < u.pD * 1.2 + 8) {
       const t = ['fusion', 'solar', 'coal', 'wind'].find(t => s.unlocked(t) && st.money > BUILDINGS[t].cost + 500 && (t !== 'wind' || !s.unlocked('coal') || st.money < 4000));
