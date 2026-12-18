@@ -303,7 +303,24 @@ function inspect(x, y) {
   infoTile = sim.idx(x, y); renderInfo(); sfx.click();
 }
 let lastAlerts = '';
+// short of power (or paying a power town for it) and too broke to build a turbine: how much a loan should be
+function powerLoan() {
+  const st = sim.st, u = sim.util, w = BUILDINGS.wind;
+  const lackP = u.outP > 0 || u.pD > u.pS + 1 || (sim.trade && sim.trade.pBuy > 0) || (u.smallOut >= 6 && u.pS < u.pD + 1);
+  if (!lackP || sim.tot.pop < 20) return null;
+  const n = Math.min(4, Math.max(1, Math.ceil((u.pD - u.pS + 5) / w.power))), cost = n * w.cost + 400;
+  if (st.money >= cost) return null;
+  const want = Math.max(1000, Math.ceil((cost - st.money) / 500) * 500);
+  return sim.maxLoan() - st.loan >= want ? { amt: want, n } : null;
+}
 function respond(kind) {
+  if (kind === 'loan') {
+    const pl = powerLoan(); if (!pl) return;
+    const r = sim.borrow(pl.amt); if (!r.ok) { toast(r.msg, 'bad'); return; }
+    sfx.coin(); setTool({ id: 'bld', type: 'wind' });
+    toast(`Borrowed ${money(r.amount)}. Place ${pl.n > 1 ? pl.n + ' 🌬️ Wind Turbines' : 'the 🌬️ Wind Turbine'} touching a road; repay the loan in 💰 Budget when you can.`, 'good', 4500);
+    lastAlerts = ''; return;
+  }
   if (kind === 'fire') { if (sim.sendCrews()) sfx.build(); }
   else if (kind === 'fix') { if (sim.repairAll()) sfx.build(); }
   else if (kind === 'trade') { openPanel('budget'); const h = [...document.querySelectorAll('#modal h3')].find(x => x.textContent === 'Neighbours'); if (h) h.scrollIntoView({ block: 'start' }); return; }
@@ -575,6 +592,8 @@ function updateHud(force) {
   const noRoad = st.blds.filter((b, n) => sim.bAcc[n] < 0).length;
   if (noRoad) al.push(`🚧 ${noRoad} building${noRoad > 1 ? 's' : ''} not touching a road: ${noRoad > 1 ? 'they do' : 'it does'} nothing`);
   const brk = sim.broken(); if (brk.length) al.push(`<button data-act="fix">🔧 ${brk.length} damaged · Repair ${money(brk.reduce((a, b) => a + sim.repairCost(b), 0))}</button>`);
+  const pl = powerLoan();
+  if (pl) al.push(`<button data-act="loan">⚡💸 Short of power and money · Borrow ${money(pl.amt)} for ${pl.n > 1 ? pl.n + ' 🌬️ Wind Turbines' : 'a 🌬️ Wind Turbine'}</button>`);
   if (u.outP > 0) al.push(`⚡ ${u.outP} building${u.outP > 1 ? 's' : ''} without power`);
   if (u.outW > 0) al.push(`💧 ${u.outW} building${u.outW > 1 ? 's' : ''} without water`);
   if (st.money < 0) al.push('💸 You are in debt. Raise taxes or cut costs.');
