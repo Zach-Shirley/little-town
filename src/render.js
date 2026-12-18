@@ -1,5 +1,5 @@
 // Little Town renderer: top-down map with soft oblique buildings, cached in 16x16 chunks.
-import { MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, T, K, Z, BUILDINGS, plotPrice } from './data.js';
+import { MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, T, K, Z, BUILDINGS, plotPrice, seasonOf } from './data.js';
 
 export const TILE = 32;
 const CH = 16; // chunk size in tiles
@@ -15,6 +15,9 @@ function shade(hex, f) { // f<0 darker, f>0 lighter
   return `rgb(${r | 0},${g | 0},${b | 0})`;
 }
 const GRASS = ['#8fcf6e', '#8ccc6b', '#91d170', '#8dcd6c'];
+// ground by season: winter snow, spring fresh, summer, autumn gold
+const GRASS_S = [['#e4ebef', '#dde6eb', '#e8eef1', '#d9e3e8'], ['#93d573', '#90d270', '#96d775', '#8fd36f'], GRASS, ['#b5c36a', '#adbe66', '#bcc670', '#a9b962']];
+const LAWN_S = ['#dfe8ec', '#a3dc89', '#9fd685', '#bcc777'], PARK_S = ['#d5e2e6', '#82d06e', '#7cc96a', '#a6bd62'];
 const ROOF_R = ['#d4604a', '#b8553f', '#5d6f8a', '#8a5a44', '#c97b3c', '#6b8f5e'];
 const WALL_R = ['#f4ead8', '#efe2cc', '#e9eef2', '#f6dfc9', '#e8e0d0'];
 const AWN = ['#e05a4f', '#3f9be0', '#f2b13a', '#5cbf7a', '#a974d6'];
@@ -65,14 +68,14 @@ export class Renderer {
     return v;
   }
   refreshSigs() {
-    const s = this.sim;
+    const s = this.sim; this.sea = this.seasons === false ? 2 : seasonOf(Math.floor(s.st.day / 30) % 12);
     for (let cy = 0; cy < NCY; cy++) for (let cx = 0; cx < NCX; cx++) {
       let h = 0;
       for (let y = cy * CH; y < cy * CH + CH; y++) for (let x = cx * CH; x < cx * CH + CH; x++) {
         const i = y * MAP_W + x; h = (Math.imul(h, 31) + this.tileSig(i)) | 0;
       }
       h = (Math.imul(h, 31) + s.st.plots[Math.floor(cy * CH / PLOT) * PLOTS_X + Math.floor(cx * CH / PLOT)]) | 0;
-      const sig = h + ':' + this.bucket;
+      const sig = h + ':' + this.bucket + ':' + this.sea;
       const n = cy * NCX + cx;
       if (sig !== this.sigs[n]) { this.sigs[n] = sig; this.chunks[n] = null; if (this.lights) this.lights[n] = null; }
     }
@@ -117,10 +120,10 @@ export class Renderer {
       if (y > 0 && s.terrain[i - MAP_W] !== T.WATER) g.fillRect(px, py, TILE, 2);
       if (y < MAP_H - 1 && s.terrain[i + MAP_W] !== T.WATER) g.fillRect(px, py + TILE - 2, TILE, 2);
     } else {
-      g.fillStyle = t === T.SAND ? (h < 0.5 ? '#e9d9a6' : '#e4d39e') : GRASS[(h * 4) | 0];
+      g.fillStyle = t === T.SAND ? (h < 0.5 ? '#e9d9a6' : '#e4d39e') : GRASS_S[this.sea ?? 2][(h * 4) | 0];
       g.fillRect(px, py, TILE, TILE);
-      if (t !== T.SAND && h > 0.6) { g.fillStyle = 'rgba(60,120,50,0.25)'; g.fillRect(px + hash(i, 3) * 26, py + hash(i, 4) * 26, 3, 3); }
-      if (t === T.GRASS && k === K.EMPTY && h > 0.955) { g.fillStyle = h > 0.98 ? '#f2c94c' : '#f3f0e6'; for (let q = 0; q < 3; q++) g.fillRect(px + 6 + hash(i, q + 50) * 20, py + 6 + hash(i, q + 60) * 20, 2, 2); }
+      if (t !== T.SAND && h > 0.6) { g.fillStyle = this.sea === 0 ? 'rgba(150,170,185,0.25)' : 'rgba(60,120,50,0.25)'; g.fillRect(px + hash(i, 3) * 26, py + hash(i, 4) * 26, 3, 3); }
+      if (t === T.GRASS && k === K.EMPTY && this.sea !== 0 && h > (this.sea === 1 ? 0.9 : 0.955)) { g.fillStyle = this.sea === 1 ? (h > 0.95 ? '#f4a6c8' : '#fff1f6') : this.sea === 3 ? (h > 0.98 ? '#e0703a' : '#f2b04a') : h > 0.98 ? '#f2c94c' : '#f3f0e6'; for (let q = 0; q < 3; q++) g.fillRect(px + 6 + hash(i, q + 50) * 20, py + 6 + hash(i, q + 60) * 20, 2, 2); }
     }
     if (k === K.ROAD) this.drawRoad(g, i, x, y, px, py, t === T.WATER);
     else if (k === K.ZONE) {
@@ -133,11 +136,11 @@ export class Renderer {
         g.strokeStyle = ZCOL[z] + 'cc'; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6); g.setLineDash([]);
       } else {
         // lot ground
-        g.fillStyle = z === Z.R ? (L >= 4 ? '#c9cfc9' : '#9fd685') : z === Z.C ? '#cfd3d8' : '#b9b2a4';
+        g.fillStyle = z === Z.R ? (L >= 4 ? '#c9cfc9' : LAWN_S[this.sea ?? 2]) : z === Z.C ? '#cfd3d8' : '#b9b2a4';
         g.fillRect(px + 1, py + 1, TILE - 2, TILE - 2);
       }
     } else if (k === K.BLD || k === K.PART) {
-      const b = s.st.blds[s.bidx[i]]; if (b) { const d = BUILDINGS[b.t]; g.fillStyle = d.cat === 'service' && d.cov === 'park' ? '#7cc96a' : '#c8ccd1'; g.fillRect(px, py, TILE, TILE); }
+      const b = s.st.blds[s.bidx[i]]; if (b) { const d = BUILDINGS[b.t]; g.fillStyle = d.cat === 'service' && d.cov === 'park' ? PARK_S[this.sea ?? 2] : '#c8ccd1'; g.fillRect(px, py, TILE, TILE); }
     }
   }
   drawRoad(g, i, x, y, px, py, bridge) {
@@ -401,11 +404,21 @@ export class Renderer {
     if (type === 1) {
       g.fillStyle = '#2f7240'; g.beginPath(); g.moveTo(x, y - r * 1.5); g.lineTo(x + r, y + r * 0.8); g.lineTo(x - r, y + r * 0.8); g.fill();
       g.fillStyle = '#3d8a4d'; g.beginPath(); g.moveTo(x, y - r * 1.5); g.lineTo(x + r * 0.45, y + r * 0.1); g.lineTo(x - r * 0.6, y + r * 0.2); g.fill();
+      if (this.sea === 0) { g.fillStyle = 'rgba(245,248,250,0.9)'; g.beginPath(); g.moveTo(x, y - r * 1.5); g.lineTo(x + r * 0.45, y - r * 0.6); g.lineTo(x - r * 0.45, y - r * 0.6); g.fill(); }
       return;
     }
-    const col = [['#3f8f45', '#5aad55'], null, ['#5ea845', '#86c55e'], ['#d9822b', '#f0b04a']][type];
+    const sea = this.sea ?? 2;
+    if (sea === 0) { // bare winter branches with snow
+      g.strokeStyle = '#6b5544'; g.lineWidth = 1.4; g.beginPath();
+      g.moveTo(x, y + r * 0.6); g.lineTo(x, y - r * 0.7); g.moveTo(x, y - r * 0.1); g.lineTo(x - r * 0.7, y - r * 0.7); g.moveTo(x, y); g.lineTo(x + r * 0.7, y - r * 0.6); g.stroke();
+      g.fillStyle = 'rgba(245,248,250,0.85)'; g.beginPath(); g.arc(x, y - r * 0.2, r * 0.45, 0, 7); g.fill();
+      return;
+    }
+    let col = [['#3f8f45', '#5aad55'], null, ['#5ea845', '#86c55e'], ['#d9822b', '#f0b04a']][type];
+    if (sea === 3 && type !== 3) col = [['#c9682a', '#e8a03c'], null, ['#d9a13a', '#f0c75a'], ['#b8452e', '#e0703a']][type === 0 && x % 3 < 1 ? 3 : type];
     g.fillStyle = col[0]; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
     g.fillStyle = col[1]; g.beginPath(); g.arc(x - r * 0.3, y - r * 0.3, r * 0.55, 0, 7); g.fill();
+    if (sea === 1 && type === 2) { g.fillStyle = '#f7c1d9'; g.beginPath(); g.arc(x + r * 0.3, y - r * 0.1, r * 0.35, 0, 7); g.fill(); }
   }
   drawTrees(g, i, px, py) {
     const n = 2 + ((hash(i, 7) * 3) | 0), dark = hash(i, 13) < 0.45;
@@ -422,6 +435,7 @@ export class Renderer {
     const want = c.z * dpr > 1.4 ? 2 : c.z * dpr > 0.7 ? 1 : 0.5;
     if (want !== this.bucket) { this.bucket = want; this.lastVersion = -1; }
     const ps = s.st.plots.join('');
+    const sea = this.seasons === false ? 2 : seasonOf(Math.floor(s.st.day / 30) % 12); if (sea !== this.sea) this.lastVersion = -1;
     if ((s.version !== this.lastVersion && (this.t - (this._lastRef || 0) > 0.12 || this.forceRefresh || this.lastVersion < 0)) || this._plotsSig !== ps) {
       this.refreshSigs(); this.lastVersion = s.version; this._plotsSig = ps; this._lastRef = this.t; this.forceRefresh = false;
     }

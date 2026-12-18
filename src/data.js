@@ -75,6 +75,14 @@ export const MILESTONES = [
   { name: 'Grand Capital', pop: 40000, plots: 0, grant: 150000 },
 ];
 
+// Seasons by month: Dec-Feb winter, Mar-May spring, Jun-Aug summer, Sep-Nov autumn.
+export const SEASONS = [
+  { id: 'winter', icon: '❄️', name: 'Winter', pw: 1.15, wm: 1, imm: 0.9, c: 0, i: 0, desc: 'Homes use 15% more power for heating, and slightly fewer people move in.' },
+  { id: 'spring', icon: '🌸', name: 'Spring', pw: 1, wm: 1, imm: 1.1, c: 0, i: 0, desc: 'Slightly more people move in.' },
+  { id: 'summer', icon: '☀️', name: 'Summer', pw: 1, wm: 1.15, imm: 1, c: 0.08, i: 0, desc: 'Water use is up 15%, and shops are busier.' },
+  { id: 'autumn', icon: '🍂', name: 'Autumn', pw: 1, wm: 1, imm: 1, c: 0, i: 0.08, desc: 'Harvest time: workshops are busier.' },
+];
+export const seasonOf = m => Math.floor(((m + 1) % 12) / 3);
 export function plotPrice(owned) { return Math.round(6000 * Math.pow(1.3, Math.max(0, owned - 2)) / 100) * 100; }
 
 // Disasters: fires burn `burn` days and may spread; crews cost `crew` each; quake repairs cost `repair` of the build price.

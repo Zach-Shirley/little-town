@@ -1,7 +1,7 @@
 // Little Town simulation. Pure logic, no DOM: the game and the headless mayor both use it.
 import {
   MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, DAYS_PER_MONTH, T, K, Z, ZCAP, LEVEL_REQ, IND_REQ,
-  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, SCENARIOS, ACHIEVEMENTS, TRANSIT, TRADE, NEIGHBOUR_ROLES, NEIGHBOUR_NAMES, EDGE_NAMES, plotPrice, SAVE_VERSION, GAME_ID,
+  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, SCENARIOS, ACHIEVEMENTS, TRANSIT, TRADE, NEIGHBOUR_ROLES, NEIGHBOUR_NAMES, EDGE_NAMES, plotPrice, SEASONS, seasonOf, SAVE_VERSION, GAME_ID,
 } from './data.js';
 
 const N = MAP_W * MAP_H;
@@ -153,6 +153,7 @@ export class Sim {
   inb(x, y) { return x >= 0 && y >= 0 && x < MAP_W && y < MAP_H; }
   plotOf(x, y) { return Math.floor(y / PLOT) * PLOTS_X + Math.floor(x / PLOT); }
   owned(x, y) { return this.inb(x, y) && this.st.plots[this.plotOf(x, y)] === 1; }
+  get season() { return SEASONS[seasonOf(Math.floor(this.st.day / 30) % 12)]; }
   get date() { const d = this.st.day; return { y: Math.floor(d / 360) + 1, m: Math.floor(d / 30) % 12, d: d % 30 + 1 }; }
   unlocked(type) { if (type === 'coal' && this.scen && this.scen.noCoal) return false; return BUILDINGS[type].m <= this.st.milestone; }
 
@@ -446,11 +447,11 @@ export class Sim {
       consume(i0, bAcc[n], d.size * d.size * 2, d.size * d.size * 1.5);
       const s = d.size; for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) { const i = this.idx(b.x + dx, b.y + dy); pow[i] = pow[i0]; wat[i] = wat[i0]; }
     });
-    const wm = heat ? 1.4 : 1;
+    const sea = this.season, wm = (heat ? 1.4 : 1) * sea.wm;
     for (const i of this.zoneList) {
       const L = lvl[i]; if (!L) continue;
       const z = zone[i];
-      const pd = z === Z.R ? L : z === Z.C ? L * 1.5 : L * 3;
+      const pd = z === Z.R ? L * sea.pw : z === Z.C ? L * 1.5 : L * 3;
       const wd = (z === Z.R ? L * 1.2 : z === Z.C ? L : L * 2) * wm;
       consume(i, acc[i], pd, wd, L === 1 ? 0.15 : 1);
     }
@@ -547,13 +548,13 @@ export class Sim {
     const W = pop * 0.5, J = jc + ji;
     const dem = (target, have, floor) => clamp((target - have) / Math.max(floor, target * 0.5), -1, 1);
     const taxAdj = t => (t - 9) * 0.04;
-    const tour = this.effect('tourists') ? 0.3 : 0, inv = this.effect('investor') ? 0.4 : 0, fest = this.effect('festival') ? 0.1 : 0;
+    const sea = this.season, tour = this.effect('tourists') ? 0.3 : 0, inv = this.effect('investor') ? 0.4 : 0, fest = this.effect('festival') ? 0.1 : 0;
     const attract = (GROW.attract0 + GROW.attractM * this.st.milestone) * Math.pow(Math.max(0.2, this.st.hap) / 60, 2);
     this.attract = attract;
     this.demand.r = clamp(dem(J * 2 + attract, pop, 40) + Math.min(0, this.st.hap - 50) / 200 - taxAdj(tax.r), -1, 1);
     const mkt = this.linked('market') ? TRADE.mkt : 0, ind = this.linked('industry') ? TRADE.ind : 0;
-    this.demand.c = clamp(dem(pop * 0.2 + 6, jc, 10) + tour + fest + lm.cdem + mkt - taxAdj(tax.c), -1, 1);
-    this.demand.i = clamp(dem(pop * 0.3 + 10, ji, 10) + inv + lm.idem + ind - taxAdj(tax.i), -1, 1);
+    this.demand.c = clamp(dem(pop * 0.2 + 6, jc, 10) + tour + fest + lm.cdem + mkt + sea.c - taxAdj(tax.c), -1, 1);
+    this.demand.i = clamp(dem(pop * 0.3 + 10, ji, 10) + inv + lm.idem + ind + sea.i - taxAdj(tax.i), -1, 1);
     this.unemp = W > 0 ? Math.max(0, (W - J) / W) : 0;
   }
   happinessTarget() {
@@ -613,6 +614,16 @@ export class Sim {
     return 'Growing.';
   }
 
+  // ---------- seasons ----------
+  seasonTurn() {
+    const m = Math.floor(this.st.day / 30) % 12, sea = this.season;
+    if (this._sea !== undefined && this._sea !== sea.id) { this.dirty = true; this.recalc(); this.log(`${sea.icon} ${sea.name} is here. ${sea.desc}`, 'info'); }
+    this._sea = sea.id;
+    // a month before winter or summer, warn if the supply is thin
+    const u = this.util, pop = this.tot.pop; if (!u || pop < 60) return;
+    if (m === 10 && u.pS > 0 && u.pD * 1.12 > u.pS) this.log('❄️ Winter starts next month and homes will need more power for heating. Your power supply is close to its limit.', 'bad');
+    if (m === 4 && u.wS > 0 && u.wD * 1.15 > u.wS) this.log('☀️ Summer starts next month and water use will rise. Your water supply is close to its limit.', 'bad');
+  }
   // ---------- time ----------
   tick() {
     const st = this.st;
@@ -769,9 +780,10 @@ export class Sim {
     this.log(`🫨 An earthquake shook ${st.name}! ${hit} buildings were damaged${nb ? ` and ${nb} facilit${nb > 1 ? 'ies are' : 'y is'} out of service. Repair ${nb > 1 ? 'them' : 'it'} for $${cost.toLocaleString()}` : ''}.`, 'alarm');
   }
 
-  immRate() { const st = this.st; return (GROW.imm0 + GROW.immM * st.milestone) * clamp(st.hap / 65, 0.3, 1.4) * (this.effect('festival') ? 1.2 : 1); }
+  immRate() { const st = this.st; return (GROW.imm0 + GROW.immM * st.milestone) * clamp(st.hap / 65, 0.3, 1.4) * (this.effect('festival') ? 1.2 : 1) * this.season.imm; }
   monthly() {
     const st = this.st, t = this.tot;
+    this.seasonTurn();
     const rate = this.immRate();
     st.imm = Math.min(st.imm + rate, rate * 3);
     // budget

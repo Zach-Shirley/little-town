@@ -280,10 +280,20 @@ function clickLand(t) {
   const p = sim.plotOf(t.x, t.y);
   if (sim.st.plots[p]) { toast('You own this land.'); return; }
   const c = sim.plotBuyable(p);
-  if (!c.ok) { toast(c.msg, 'bad'); sfx.error(); return; }
-  modal(`<h2>Buy land</h2><p>Buy this 16×16 plot for <b>${money(c.price)}</b>? You can buy ${sim.st.plotAllow} more plot${sim.st.plotAllow > 1 ? 's' : ''} right now.</p>
-    <div class="btns"><button class="btn pri" id="m-yes">Buy for ${money(c.price)}</button><button class="btn" id="m-no">Cancel</button></div>`);
-  $('m-yes').onclick = () => { const r = sim.buyPlot(p); closeModal(); if (r.ok) sfx.land(); else toast(r.msg, 'bad'); };
+  const poor = !c.ok && c.price && sim.st.plotAllow > 0 && c.price > sim.st.money;
+  if (!c.ok && !poor) { toast(c.msg, 'bad'); sfx.error(); return; }
+  const st = sim.st, owned = st.plots.reduce((a, b) => a + b, 0), left = st.money - c.price;
+  let afford = 0, cash = st.money;
+  for (let k = 0; k < st.plotAllow; k++) { const pr = plotPrice(owned + k); if (pr > cash) break; cash -= pr; afford++; }
+  const allowTxt = `You may buy ${st.plotAllow} more plot${st.plotAllow > 1 ? 's' : ''} before the next milestone`;
+  const nextTxt = st.plotAllow > 1 ? ` The one after costs ${money(plotPrice(owned + 1))}.` : '';
+  const body = poor
+    ? `<p>This 16×16 plot costs <b>${money(c.price)}</b>, but you have <b>${money(st.money)}</b>. You are <b class="neg">${money(c.price - st.money)}</b> short.</p><p class="dim">${allowTxt}. Save up, then tap the plot again.</p>`
+    : `<p>Buy this 16×16 plot for <b>${money(c.price)}</b>? You have <b>${money(st.money)}</b>, so <b>${money(left)}</b> is left after buying.</p><p class="dim">${allowTxt}${st.plotAllow > 1 ? `; you can afford ${afford} of them now` : ''}.${nextTxt}</p>`;
+  modal(`<h2>Buy land</h2>${body}
+    <div class="btns">${poor ? '' : `<button class="btn pri" id="m-yes">Buy for ${money(c.price)}</button>`}<button class="btn" id="m-no">${poor ? 'OK' : 'Cancel'}</button></div>`);
+  if (poor) sfx.error();
+  else $('m-yes').onclick = () => { const r = sim.buyPlot(p); closeModal(); if (r.ok) sfx.land(); else toast(r.msg, 'bad'); };
   $('m-no').onclick = closeModal;
 }
 
@@ -501,7 +511,7 @@ function menuPanel() {
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town or challenge</button></div>
     ${sim.scen ? `<p style="margin-top:12px;font-size:13px">${sim.scen.icon} <b>${sim.scen.name}</b>: ${sim.scen.desc} ${st.scen.done === 'won' ? '✅ Completed in ' + yrs(st.scen.at) + '.' : st.scen.done === 'lost' ? '⏱️ Time ran out.' : ''}</p>` : ''}
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.11.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.12.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   if (sim.scen && sim.scen.dis && !st.scen.done) { $('mn-dis').disabled = true; $('mn-dis').title = 'Disasters are part of this challenge'; }
@@ -522,6 +532,7 @@ function helpPanel() {
     <p><b>3. Power and water.</b> Place a turbine and a water tower touching a road. They flow along connected roads. Small houses grow without them, but nothing grows past level 1.</p>
     <p><b>4. Services.</b> Parks, schools, clinics, fire and police cover a circle. They raise land value and happiness, and land value lets buildings grow taller.</p>
     <p><b>5. Grow.</b> Milestones unlock buildings, taller levels and land plots to buy with 🗺️ Land. Keep an eye on the 💰 Budget.</p>
+    <p><b>Seasons.</b> ❄️ Winter (Dec–Feb): homes use 15% more power for heating and slightly fewer people move in. 🌸 Spring: slightly more people move in. ☀️ Summer: water use is up 15% and shops are busier. 🍂 Autumn: workshops are busier. Keep some spare power and water, and you'll get a warning a month ahead if you're short.</p>
     <p><b>Neighbours.</b> A town waits past each map edge. Run a road from your town to an edge to link it: power and water towns cover your shortages and buy your spare, a market town sends shoppers, a mill town buys your goods. A 🚉 Train Station on a linked road brings commuters to fill empty jobs, and riders on buses, metros and trains pay fares. See them in 💰 Budget.</p>
     <p><b>Traffic.</b> Busy roads jam as buildings grow. Jammed roads stop buildings near them growing past level 3 and annoy residents. Upgrade with 🚦 Avenue (unlocks at Town) or add bus and metro coverage.</p>
     <p><b>Disasters.</b> Fires spread unless a fire station covers them: tap the red 🔥 alert to send crews. Floods hit the waterfront: sandbag when warned. Earthquakes break facilities: tap 🔧 to repair. The game drops to 1× when one hits. You can turn disasters off in ☰ Menu.</p>
@@ -542,12 +553,12 @@ let lastHud = 0;
 function updateHud(force) {
   const now = performance.now(); if (!force && now - lastHud < 200) return; lastHud = now;
   const st = sim.st, t = sim.tot;
-  $('town-name').textContent = st.name; $('town-rank').textContent = MILESTONES[st.milestone].name;
+  $('town-name').textContent = st.name; $('town-rank').textContent = MILESTONES[st.milestone].name; $('goal-town').textContent = `${sim.season.icon} ${st.name} · ${MILESTONES[st.milestone].name}`;
   $('money').textContent = money(st.money); $('s-money').classList.toggle('neg', st.money < 0);
   const md = $('money-d'); if (!st.last) md.textContent = ''; else { md.textContent = (st.last.net >= 0 ? '+' : '') + money(st.last.net); md.className = st.last.net >= 0 ? 'up' : 'down'; }
   $('pop').textContent = fmt(t.pop);
   const hap = Math.round(st.hap); $('hap').textContent = hap; $('hap-ico').textContent = hap >= 75 ? '😄' : hap >= 55 ? '🙂' : hap >= 40 ? '😐' : hap >= 25 ? '🙁' : '😠';
-  $('date').textContent = dateStr(st.day);
+  const sea = sim.season; $('date').textContent = `${sea.icon} ${dateStr(st.day)}`; $('s-date').title = `${sea.name}: ${sea.desc}`;
   const bar = (id, v) => { const el = $(id); const hgt = Math.abs(v) * 20; el.style.height = hgt + 'px'; el.style.top = (v >= 0 ? 20 - hgt : 20) + 'px'; el.style.opacity = v >= 0 ? 1 : 0.55; };
   bar('d-r', sim.demand.r); bar('d-c', sim.demand.c); bar('d-i', sim.demand.i);
   const next = MILESTONES[st.milestone + 1];

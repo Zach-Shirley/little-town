@@ -36,6 +36,7 @@ canvas#map { position: fixed; inset: 0; width: 100%; height: 100%; display: bloc
 #rci label { position: absolute; bottom: -2px; font-size: 9px; font-weight: 800; color: var(--dim); }
 #d-r { background: var(--r); } #d-c { background: var(--c); } #d-i { background: var(--i); }
 #goal { padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; text-align: left; min-width: 150px; }
+#goal-town { display: none; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; margin-bottom: 2px; }
 #goal-text { font-size: 12px; font-weight: 600; margin-bottom: 5px; white-space: nowrap; }
 .pbar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
 .pbar > div { height: 100%; background: linear-gradient(90deg, var(--warn), var(--accent)); width: 0; transition: width .5s; }
@@ -132,6 +133,7 @@ canvas#map { position: fixed; inset: 0; width: 100%; height: 100%; display: bloc
 @media (max-width: 640px) {
   #top { gap: 4px; padding: 5px 6px; }
   #town { display: none; }
+  #goal-town { display: block; }
   .stat { padding: 3px 6px; font-size: 13px; }
   #s-date { display: none; }
   #speeds button { padding: 5px 6px; min-width: 30px; font-size: 12px; }
@@ -168,3 +170,5 @@ canvas#map { position: fixed; inset: 0; width: 100%; height: 100%; display: bloc
 .nb small { opacity: .75; } .nb .ok { color: var(--good); font-weight: 700; }
 .nb .d { font-size: 12px; opacity: .9; margin-top: 2px; }
 .nb .tg { display: flex; gap: 6px; align-items: center; margin-top: 4px; cursor: pointer; }
+#modal p.dim { color: var(--dim); font-size: 13px; }
+#modal b.neg { color: var(--bad); }
