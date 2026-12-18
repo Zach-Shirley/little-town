@@ -268,7 +268,7 @@ function commit(d) {
   else if (tool.id === 'bulldoze') { r = sim.bulldozeTiles(sim.rectTiles(d.start.x, d.start.y, d.cur.x, d.cur.y)); if (r.ok) { sfx.bulldoze(); if (r.refund) toast(`↩️ Refunded ${money(r.refund)}: built this month.`, 'good', 2500, 'refund'); } }
   else if (tool.id === 'bld') {
     r = sim.placeBuilding(tool.type, d.cur.x, d.cur.y);
-    if (r.ok) { sfx.build(); sim.recalc(); const n = sim.st.blds.length - 1; if (sim.bAcc[n] < 0) toast(`${BUILDINGS[tool.type].name} needs to touch a road to work.`, 'bad', 3000, 'noroad'); }
+    if (r.ok) { sfx.build(); sim.recalc(); const n = sim.st.blds.length - 1; if (sim.bAcc[n] < 0) toast(`${BUILDINGS[tool.type].name} is not touching a road, so it does nothing. Clear it this month for a full refund, or run a road to it.`, 'bad', 5000, 'noroad'); }
   }
   if (r && !r.ok && r.msg) { toast(r.msg, 'bad', 1800, 'err'); sfx.error(); }
   if (r && r.ok && gaps) toast(`🚧 ${gaps} road tile${gaps > 1 ? 's were' : ' was'} skipped: a building, grown lot or land you don't own is in the way, so the road has a gap.`, 'bad', 4000, 'gap');
@@ -423,6 +423,8 @@ function queueToast(text, kind = 'info', ms) {
   while (tq.length > 4) tq.splice(tq.findLastIndex(t => t.pri <= 1) >= 0 ? tq.findLastIndex(t => t.pri <= 1) : tq.length - 1, 1);
 }
 function pumpToasts(now) {
+  // news that waited too long in the queue is out of date by now (the town has moved on); milestones and achievements always show
+  for (let n = tq.length - 1; n >= 0; n--) if (tq[n].pri <= 2 && now - tq[n].t > (tq[n].pri === 2 ? 12000 : 7000)) tq.splice(n, 1);
   if (!tq.length || now < tqNext) return;
   const live = [...$('toasts').children].filter(e => !e.classList.contains('fade') && !e.dataset.key).length;
   if (live >= 2) return;
@@ -554,7 +556,7 @@ function menuPanel() {
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town or challenge</button></div>
     ${sim.scen ? `<p style="margin-top:12px;font-size:13px">${sim.scen.icon} <b>${sim.scen.name}</b>: ${sim.scen.desc} ${st.scen.done === 'won' ? '✅ Completed in ' + yrs(st.scen.at) + '.' : st.scen.done === 'lost' ? '⏱️ Time ran out.' : ''}</p>` : ''}
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.17.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.18.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   if (sim.scen && sim.scen.dis && !st.scen.done) { $('mn-dis').disabled = true; $('mn-dis').title = 'Disasters are part of this challenge'; }
@@ -608,7 +610,7 @@ function updateHud(force) {
   const sc = sim.scen;
   if (sc && !st.scen.done) {
     const left = sc.years * 360 - st.day, gp = MILESTONES[sc.goal].pop;
-    $('goal-text').textContent = `${sc.icon} ${MILESTONES[sc.goal].name} · ${fmt(t.pop)}/${fmt(gp)}${sc.links ? ` · links ${sim.linkCount()}/${sc.links}` : ''} · ${Math.floor(left / 360)}y ${Math.floor(left % 360 / 30)}m left`;
+    $('goal-text').textContent = `${sc.icon} ${MILESTONES[sc.goal].name} · ${fmt(t.pop)}/${fmt(gp)}${sc.links ? ` · links ${sim.linkCount()}/${sc.links}` : ''} · ${left < 30 ? `${Math.max(0, Math.ceil(left))} day${Math.ceil(left) === 1 ? '' : 's'}` : `${Math.floor(left / 360)}y ${Math.floor(left % 360 / 30)}m`} left`;
     $('goal-fill').style.width = Math.min(100, t.pop / gp * 100) + '%';
   } else if (next) { const prev = MILESTONES[st.milestone].pop; $('goal-text').textContent = `Next: ${next.name} · ${fmt(t.pop)}/${fmt(next.pop)}`; $('goal-fill').style.width = Math.min(100, Math.max(0, (t.pop - prev) / (next.pop - prev) * 100)) + '%'; }
   else { $('goal-text').textContent = `${MILESTONES[st.milestone].name} · ${fmt(t.pop)} people`; $('goal-fill').style.width = '100%'; }

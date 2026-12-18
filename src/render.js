@@ -737,7 +737,7 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(p.cx * TILE, p.cy * TILE, p.radius * TILE, 0, 7); ctx.fill(); ctx.stroke();
     }
     if (p.tiles) {
-      ctx.fillStyle = p.ok ? (p.color || 'rgba(255,255,255,0.35)') : 'rgba(255,70,70,0.4)';
+      ctx.fillStyle = !p.ok ? 'rgba(255,70,70,0.4)' : p.warn ? 'rgba(245,170,50,0.55)' : (p.color || 'rgba(255,255,255,0.35)');
       for (const [x, y] of p.tiles) ctx.fillRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2);
       if (p.bad) { ctx.fillStyle = 'rgba(255,60,60,0.55)'; for (const [x, y] of p.bad) ctx.fillRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2); }
     }
