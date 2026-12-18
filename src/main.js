@@ -528,7 +528,7 @@ function menuPanel() {
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town or challenge</button></div>
     ${sim.scen ? `<p style="margin-top:12px;font-size:13px">${sim.scen.icon} <b>${sim.scen.name}</b>: ${sim.scen.desc} ${st.scen.done === 'won' ? '✅ Completed in ' + yrs(st.scen.at) + '.' : st.scen.done === 'lost' ? '⏱️ Time ran out.' : ''}</p>` : ''}
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.15.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.16.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   if (sim.scen && sim.scen.dis && !st.scen.done) { $('mn-dis').disabled = true; $('mn-dis').title = 'Disasters are part of this challenge'; }
@@ -688,11 +688,17 @@ function loop(now) {
 }
 
 // ---------- start ----------
+// frame the starting land; on a wide screen keep it clear of the Getting started panel on the right
+function startCam() {
+  const side = !sim.st.tutorial && innerWidth > 640 ? 270 : 0, free = innerWidth - side;
+  const z = Math.min(1.4, Math.max(0.6, free / (34 * TILE)));
+  return { x: 32 * TILE + side / 2 / z, y: 24 * TILE, z };
+}
 function newTown(scenId) {
   const seed = (Math.random() * 2 ** 31) | 0;
   sim = Sim.create(seed, townName(), scenId);
   if (R) R.setSim(sim); else R = new Renderer($('map'), sim);
-  R.cam = { x: 32 * TILE, y: 24 * TILE, z: Math.min(1.4, Math.max(0.6, innerWidth / (24 * TILE))) };
+  R.cam = startCam();
   closeTray(); setTool({ id: 'inspect' }); hideInfo();
   refreshTutorial(); setSpeed(1, true); save();
   const sc = sim.scen;
@@ -738,7 +744,7 @@ function init() {
   const loaded = load();
   if (loaded) {
     sim = loaded.sim; R = new Renderer($('map'), sim);
-    R.cam = { x: 32 * TILE, y: 24 * TILE, z: Math.min(1.4, Math.max(0.6, innerWidth / (24 * TILE))) };
+    R.cam = startCam();
     setTool({ id: 'inspect' });
     setSpeed(loaded.wrap.paused ? 0 : (loaded.wrap.speed || 1), true);
     prevSpeed = loaded.wrap.speed || 1;

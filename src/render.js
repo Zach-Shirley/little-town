@@ -18,6 +18,7 @@ const GRASS = ['#8fcf6e', '#8ccc6b', '#91d170', '#8dcd6c'];
 // ground by season: winter snow, spring fresh, summer, autumn gold
 const GRASS_S = [['#e3eaee', '#e0e8ec', '#e5ecef', '#dee6ea'], ['#93d573', '#90d270', '#96d775', '#8fd36f'], GRASS, ['#acc56c', '#a6c168', '#b1c971', '#a2bd64']];
 const LAWN_S = ['#dfe8ec', '#a3dc89', '#9fd685', '#b3cd7c'], PARK_S = ['#d5e2e6', '#82d06e', '#7cc96a', '#9cc264'];
+const OFFMAP_S = ['#7d8a91', '#2d4a3a', '#2d4a3a', '#3e4a2d']; // the ground beyond the map edge, by season
 const ROOF_R = ['#d4604a', '#b8553f', '#5d6f8a', '#8a5a44', '#c97b3c', '#6b8f5e'];
 const WALL_R = ['#f4ead8', '#efe2cc', '#e9eef2', '#f6dfc9', '#e8e0d0'];
 const AWN = ['#e05a4f', '#3f9be0', '#f2b13a', '#5cbf7a', '#a974d6'];
@@ -440,7 +441,7 @@ export class Renderer {
       this.refreshSigs(); this.lastVersion = s.version; this._plotsSig = ps; this._lastRef = this.t; this.forceRefresh = false;
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#2d4a3a'; ctx.fillRect(0, 0, this.cv.width, this.cv.height);
+    ctx.fillStyle = OFFMAP_S[this.sea ?? 2]; ctx.fillRect(0, 0, this.cv.width, this.cv.height);
     ctx.setTransform(c.z * dpr, 0, 0, c.z * dpr, (this.w / 2 - c.x * c.z) * dpr, (this.h / 2 - c.y * c.z) * dpr);
     ctx.imageSmoothingEnabled = true;
     const v0 = this.toWorld(0, 0), v1 = this.toWorld(this.w, this.h);
@@ -488,8 +489,13 @@ export class Renderer {
     if (dark <= 0.02) return;
     const s = this.sim, { tx0, tx1, ty0, ty1 } = this.view;
     // sky tint over the world: warm at dusk, deep blue at night
-    ctx.fillStyle = `rgba(${Math.round(40 + 60 * (1 - dark))},${Math.round(40 + 10 * (1 - dark))},${Math.round(90 - 10 * (1 - dark))},${(dark * 0.55).toFixed(3)})`;
-    ctx.fillRect(tx0 * TILE, ty0 * TILE - TILE * 2, (tx1 - tx0 + 1) * TILE, (ty1 - ty0 + 3) * TILE);
+    // in winter the snow takes a cool moonlit blue and stays brighter than the roads
+    const wint = this.sea === 0;
+    ctx.fillStyle = wint
+      ? `rgba(${Math.round(20 + 60 * (1 - dark))},${Math.round(38 + 12 * (1 - dark))},${Math.round(110 - 20 * (1 - dark))},${(dark * 0.5).toFixed(3)})`
+      : `rgba(${Math.round(40 + 60 * (1 - dark))},${Math.round(40 + 10 * (1 - dark))},${Math.round(90 - 10 * (1 - dark))},${(dark * 0.55).toFixed(3)})`;
+    const v0 = this.toWorld(0, 0), v1 = this.toWorld(this.w, this.h); // the whole screen, off-map edges too
+    ctx.fillRect(v0.x - TILE, v0.y - TILE, v1.x - v0.x + TILE * 2, v1.y - v0.y + TILE * 2);
     if (dark < 0.3) return;
     const a = Math.min(1, (dark - 0.3) * 2.2);
     this.lights = this.lights || new Array(NCX * NCY).fill(null);

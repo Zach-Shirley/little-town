@@ -37,7 +37,7 @@ export const BUILDINGS = {
   tower:    { name: 'Water Tower', cat: 'water', size: 1, cost: 500, upkeep: 10, water: 30, m: 0, icon: '💧', color: '#7fb8e6', desc: 'Water for about 25 small homes. Water travels along roads.' },
   park:     { name: 'Park', cat: 'service', size: 1, cost: 150, upkeep: 3, cov: 'park', r: 3, m: 0, icon: '🌳', color: '#5fbf5a', desc: 'Raises land value and happiness nearby.' },
   school:   { name: 'School', cat: 'service', size: 1, cost: 1400, upkeep: 40, cov: 'edu', r: 8, m: 1, icon: '🎒', color: '#f2c14e', desc: 'Education coverage. Raises land value.' },
-  clinic:   { name: 'Clinic', cat: 'service', size: 1, cost: 1200, upkeep: 35, cov: 'health', r: 8, m: 1, icon: '🩺', color: '#f4f4f4', desc: 'Health coverage. Keeps people happy and helps in flu season.' },
+  clinic:   { name: 'Clinic', cat: 'service', size: 1, cost: 1200, upkeep: 35, cov: 'health', r: 8, m: 1, icon: '🩺', color: '#7fd0c4', desc: 'Health coverage. Keeps people happy and helps in flu season.' },
   fire:     { name: 'Fire Station', cat: 'service', size: 1, cost: 1100, upkeep: 30, cov: 'fire', r: 9, m: 1, icon: '🚒', color: '#e0533d', desc: 'Puts out fires and helps after storms.' },
   pump:     { name: 'Water Pump', cat: 'water', size: 1, cost: 1500, upkeep: 25, water: 150, m: 1, needsWater: true, icon: '🚰', color: '#4a90c9', desc: 'Lots of water. Must touch a lake or river.' },
   police:   { name: 'Police Station', cat: 'service', size: 1, cost: 1200, upkeep: 30, cov: 'police', r: 9, m: 2, icon: '🚓', color: '#3d5a99', desc: 'Keeps crime down. Raises land value.' },
