@@ -304,6 +304,25 @@ function inspect(x, y) {
 }
 let lastAlerts = '';
 // short of power (or paying a power town for it) and too broke to build a turbine: how much a loan should be
+// the cheapest unlocked plant that covers the shortfall, if the town can pay for it (wind otherwise)
+function plantFor(need) {
+  const st = sim.st, w = BUILDINGS.wind;
+  if (need <= 4 * w.power) return st.money >= w.cost ? 'wind' : null;
+  const ok = ['coal', 'solar', 'fusion'].filter(t => st.milestone >= BUILDINGS[t].m && st.money >= BUILDINGS[t].cost);
+  const covers = ok.find(t => BUILDINGS[t].power >= need); if (covers) return covers; // cheapest that covers it
+  const big = ['fusion', 'solar', 'coal'].find(t => ok.includes(t)); if (big) return big; // else the strongest, clean first
+  return st.money >= w.cost ? 'wind' : null;
+}
+// when the owned land is nearly built over and plots can be bought, say so up front
+function landNudge() {
+  const st = sim.st; if (st.plotAllow <= 0 || sim.tot.pop < 50) return '';
+  let free = 0;
+  for (let i = 0; i < MAP_W * MAP_H; i++) if (sim.kind[i] === K.EMPTY && sim.owned(i % MAP_W, (i / MAP_W) | 0)) free++;
+  const emptyLots = sim.zoneList.some(i => sim.lvl[i] === 0 && sim.acc[i] >= 0 && !sim.burn[i]);
+  if (free > 60 || emptyLots) return '';
+  return `<button data-act="land">🗺️ Your land is nearly full (${free} free tiles) · Buy one of ${st.plotAllow} plot${st.plotAllow > 1 ? 's' : ''} to keep growing</button>`;
+}
+let noRoadAt = 0;
 function powerLoan() {
   const st = sim.st, u = sim.util, w = BUILDINGS.wind;
   const lackP = u.outP > 0 || u.pD > u.pS + 1 || (sim.trade && sim.trade.pBuy > 0) || (u.smallOut >= 6 && u.pS < u.pD + 1);
@@ -320,6 +339,13 @@ function respond(kind) {
     sfx.coin(); setTool({ id: 'bld', type: 'wind' });
     toast(`Borrowed ${money(r.amount)}. Place ${pl.n > 1 ? pl.n + ' 🌬️ Wind Turbines' : 'the 🌬️ Wind Turbine'} touching a road; repay the loan in 💰 Budget when you can.`, 'good', 4500);
     lastAlerts = ''; return;
+  }
+  if (kind === 'power') { const need = Math.ceil(sim.util.pD - sim.util.pS), t = plantFor(need); if (t) { setTool({ id: 'bld', type: t }); toast(`Place the ${BUILDINGS[t].icon} ${BUILDINGS[t].name} touching a road.`, 'info', 3000); } return; }
+  if (kind === 'land') { if (trayOpen) closeTray(); setTool({ id: 'land' }); toast('Tap a plot next to your town to buy it.', 'info', 3000); return; }
+  if (kind === 'noroad') {
+    const list = sim.st.blds.filter((b, n) => sim.bAcc[n] < 0); if (!list.length) return;
+    const b = list[noRoadAt++ % list.length], sz = BUILDINGS[b.t].size;
+    R.cam.x = (b.x + sz / 2) * TILE; R.cam.y = (b.y + sz / 2) * TILE; R.clampCam(); inspect(b.x, b.y); return;
   }
   if (kind === 'fire') { if (sim.sendCrews()) sfx.build(); }
   else if (kind === 'fix') { if (sim.repairAll()) sfx.build(); }
@@ -528,7 +554,7 @@ function menuPanel() {
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town or challenge</button></div>
     ${sim.scen ? `<p style="margin-top:12px;font-size:13px">${sim.scen.icon} <b>${sim.scen.name}</b>: ${sim.scen.desc} ${st.scen.done === 'won' ? '✅ Completed in ' + yrs(st.scen.at) + '.' : st.scen.done === 'lost' ? '⏱️ Time ran out.' : ''}</p>` : ''}
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.16.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.17.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   if (sim.scen && sim.scen.dis && !st.scen.done) { $('mn-dis').disabled = true; $('mn-dis').title = 'Disasters are part of this challenge'; }
@@ -590,11 +616,17 @@ function updateHud(force) {
   const u = sim.util, al = [];
   if (st.fires.length) al.push(`<button data-act="fire">🔥 ${st.fires.length} on fire · 🚒 Send crews ${money(sim.crewCost())}</button>`);
   const noRoad = st.blds.filter((b, n) => sim.bAcc[n] < 0).length;
-  if (noRoad) al.push(`🚧 ${noRoad} building${noRoad > 1 ? 's' : ''} not touching a road: ${noRoad > 1 ? 'they do' : 'it does'} nothing`);
+  if (noRoad) al.push(`<button data-act="noroad">🚧 ${noRoad} building${noRoad > 1 ? 's' : ''} not touching a road: ${noRoad > 1 ? 'they do' : 'it does'} nothing · Show</button>`);
+  const land = landNudge(); if (land) al.push(land);
   const brk = sim.broken(); if (brk.length) al.push(`<button data-act="fix">🔧 ${brk.length} damaged · Repair ${money(brk.reduce((a, b) => a + sim.repairCost(b), 0))}</button>`);
   const pl = powerLoan();
   if (pl) al.push(`<button data-act="loan">⚡💸 Short of power and money · Borrow ${money(pl.amt)} for ${pl.n > 1 ? pl.n + ' 🌬️ Wind Turbines' : 'a 🌬️ Wind Turbine'}</button>`);
-  if (u.outP > 0) { const need = Math.max(0, Math.ceil(u.pD - u.pS)), tw = Math.ceil((need + 5) / BUILDINGS.wind.power); al.push(`⚡ ${u.outP} building${u.outP > 1 ? 's' : ''} without power${need > 0 ? ` · short ${fmt(need)} power${tw <= 4 ? ` (about ${tw} 🌬️ turbine${tw > 1 ? 's' : ''})` : ': build a bigger power plant'}` : ''}`); }
+  if (u.outP > 0) {
+    const need = Math.max(0, Math.ceil(u.pD - u.pS)), tw = Math.ceil((need + 5) / BUILDINGS.wind.power);
+    const txt = `⚡ ${u.outP} building${u.outP > 1 ? 's' : ''} without power${need > 0 ? ` · short ${fmt(need)} power${tw <= 4 ? ` (about ${tw} 🌬️ turbine${tw > 1 ? 's' : ''})` : ': build a bigger power plant'}` : ''}`;
+    const pp = !pl && need > 0 && plantFor(need);
+    al.push(pp ? `<button data-act="power">${txt} · Place ${BUILDINGS[pp].icon} ${BUILDINGS[pp].name}</button>` : txt);
+  }
   if (u.outW > 0) al.push(`💧 ${u.outW} building${u.outW > 1 ? 's' : ''} without water`);
   if (st.money < 0) al.push('💸 You are in debt. Raise taxes or cut costs.');
   if ((sim.jams || 0) >= 3) al.push(`🚗 ${sim.jams} road tiles jammed. Upgrade to 🚦 Avenues.`);
@@ -610,7 +642,7 @@ function updateHud(force) {
     for (const [k, z, n] of names) if (sim.demand[k] > 0.25 && st.day > 20 && !emptyLots(z)) hints.push(`${n} are in demand: zone more`);
   }
   if (st.milestone >= 2 && !(st.linked || []).some(Boolean) && hints.length < 2) hints.push(`<button class="hint" data-act="trade">🛣️ Neighbours trade with you: run a road to a map edge</button>`);
-  if (st.plotAllow > 0) hints.push(`🗺️ ${st.plotAllow} land plot${st.plotAllow > 1 ? 's' : ''} ready to buy`);
+  if (st.plotAllow > 0 && !land) hints.push(`<button class="hint" data-act="land">🗺️ ${st.plotAllow} land plot${st.plotAllow > 1 ? 's' : ''} ready to buy</button>`);
   const ah = al.slice(0, 3).map(a => a.startsWith('<button') ? a : `<div>${a}</div>`).join('') + hints.slice(0, 3 - Math.min(3, al.length)).map(a => a.startsWith('<button') ? a : `<div class="hint">${a}</div>`).join('');
   if (ah !== lastAlerts) { lastAlerts = ah; $('alerts').innerHTML = ah; }
   if (infoTile >= 0 && now % 1000 < 220) renderInfo();
