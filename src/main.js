@@ -4,7 +4,7 @@ import { Renderer, TILE } from './render.js';
 import { sfx, setMuted, isMuted, unlockAudio } from './audio.js';
 import {
   SAVE_KEY, SETTINGS_KEY, DAY_MS_1X, DAYS_PER_MONTH, MONTHS, MAP_W, MAP_H, PLOT, PLOTS_X, K, Z, T, ZNAME, ZCAP,
-  BUILDINGS, BUILDING_ORDER, MILESTONES, ACHIEVEMENTS, COV, SCENARIOS, plotPrice,
+  BUILDINGS, BUILDING_ORDER, MILESTONES, ACHIEVEMENTS, COV, SCENARIOS, TRADE, plotPrice,
 } from './data.js';
 
 const $ = id => document.getElementById(id);
@@ -72,7 +72,7 @@ function pickTool(id) {
   const t = TOOLS.find(x => x.id === id); if (!t) return;
   if (t.panel) { openPanel(t.panel); return; }
   if (t.tray) {
-    if (trayOpen === t.tray) { closeTray(); if (t.tray === 'view') return; setTool({ id: 'inspect' }); return; }
+    if (trayOpen === t.tray) { closeTray(); setTool(t.tray === 'view' ? tool : { id: 'inspect' }); return; }
     openTray(t.tray); return;
   }
   closeTray();
@@ -82,7 +82,7 @@ function setTool(t) {
   tool = t; R.preview = null; R.landMode = t.id === 'land';
   document.querySelectorAll('.tool').forEach(b => {
     const tb = TOOLS.find(x => x.id === b.dataset.tool);
-    const on = b.dataset.tool === t.id || (t.id === 'bld' && tb.tray === BUILDINGS[t.type].cat) || (tb.tray === 'view' && trayOpen === 'view');
+    const on = b.dataset.tool === t.id || (t.id === 'bld' && tb.tray === BUILDINGS[t.type].cat) || (tb.tray && trayOpen === tb.tray);
     b.classList.toggle('on', !!on);
   });
   if (t.id === 'bld') { const d = BUILDINGS[t.type]; if (d.cov && !overlay) R.overlay = d.cov; }
@@ -106,13 +106,15 @@ function openTray(cat) {
     const d = BUILDINGS[k], lock = d.m > sim.st.milestone;
     return `<button class="card-b${lock ? ' lock' : ''}" data-b="${k}" title="${d.desc}"><span class="sz">${d.size}×${d.size}</span><span class="e">${d.icon}</span><b>${d.name}</b><small>${lock ? '🔒 ' + MILESTONES[d.m].name : money(d.cost)}</small></button>`;
   }).join('') + `<div class="tray-hint">${hint}</div>`;
+  R.preview = null; R.hover = null;
   tr.onclick = e => {
     const b = e.target.closest('.card-b'); if (!b) return;
     const k = b.dataset.b, d = BUILDINGS[k];
     if (d.m > sim.st.milestone) { toast(`${d.name} unlocks at ${MILESTONES[d.m].name} (${fmt(MILESTONES[d.m].pop)} people).`); sfx.error(); return; }
     sfx.click(); setTool({ id: 'bld', type: k }); showBuildingHelp(k);
   };
-  setTool(tool);
+  // a building tray shows only its own picks: drop a zone/road tool or another tray's building (and its coverage tint)
+  setTool(tool.id === 'bld' && BUILDINGS[tool.type].cat === cat ? tool : { id: 'inspect' });
 }
 function updateTrayCards() { document.querySelectorAll('.card-b').forEach(b => b.classList.toggle('on', tool.id === 'bld' && tool.type === b.dataset.b)); }
 function closeTray() { trayOpen = null; $('tray').hidden = true; }
@@ -181,6 +183,8 @@ function setupInput() {
   cv.addEventListener('pointerup', end);
   cv.addEventListener('pointercancel', end);
   cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !drag) { hoverTile = null; R.hover = null; if (tool.id !== 'inspect') R.preview = null; } });
+  // a finger never hovers: drop any leftover price tag once the touch ends
+  cv.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse' && tool.id !== 'inspect' && pointers.size === 0) { R.preview = null; R.hover = null; } });
   cv.addEventListener('contextmenu', e => e.preventDefault());
   cv.addEventListener('wheel', e => { e.preventDefault(); const p = evPos(e); R.zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
   const topH = () => document.documentElement.style.setProperty('--toph', $('top').offsetHeight + 'px');
@@ -284,6 +288,7 @@ let lastAlerts = '';
 function respond(kind) {
   if (kind === 'fire') { if (sim.sendCrews()) sfx.build(); }
   else if (kind === 'fix') { if (sim.repairAll()) sfx.build(); }
+  else if (kind === 'trade') { openPanel('budget'); const h = [...document.querySelectorAll('#modal h3')].find(x => x.textContent === 'Neighbours'); if (h) h.scrollIntoView({ block: 'start' }); return; }
   R.forceRefresh = true; drainMsgs(); if (infoTile >= 0) renderInfo();
 }
 $('alerts').addEventListener('click', e => { const b = e.target.closest('button[data-act]'); if (!b) return; respond(b.dataset.act); });
@@ -397,16 +402,30 @@ function budgetPanel() {
     <h3>Last month</h3>
     ${l ? `<table class="tbl">
       <tr><td>Home taxes</td><td>${money(l.incR)}</td></tr><tr><td>Shop taxes</td><td>${money(l.incC)}</td></tr><tr><td>Workshop taxes</td><td>${money(l.incI)}</td></tr>
+      ${l.tradeIn ? `<tr><td>Sold to neighbours</td><td>${money(l.tradeIn)}</td></tr>` : ''}${l.tradeOut ? `<tr><td>Bought from neighbours</td><td>-${money(l.tradeOut)}</td></tr>` : ''}
       <tr><td>Building upkeep</td><td>-${money(l.upkeep)}</td></tr><tr><td>Road upkeep (${l.roadTiles} tiles)</td><td>-${money(l.roads)}</td></tr>
       ${l.interest ? `<tr><td>Loan interest</td><td>-${money(l.interest)}</td></tr>` : ''}
       <tr><td><b>Net</b></td><td><b style="color:${l.net >= 0 ? 'var(--good)' : 'var(--bad)'}">${l.net >= 0 ? '+' : ''}${money(l.net)}</b></td></tr></table>` : '<p>Your first month is still running.</p>'}
+    ${neighboursHtml()}
     <h3>Loan</h3>
     <p>Owed: <b>${money(st.loan)}</b> of ${money(sim.maxLoan())} limit. Interest is 0.6% a month.</p>
     <div class="btns"><button class="btn" id="ln-b">Borrow $5,000</button><button class="btn" id="ln-r" ${st.loan ? '' : 'disabled'}>Repay $5,000</button></div>`);
   $('m-x').onclick = closeModal;
   document.querySelectorAll('[data-tax]').forEach(inp => inp.oninput = () => { sim.setTax(inp.dataset.tax, +inp.value); $('tx-' + inp.dataset.tax).textContent = inp.value + '%'; });
+  document.querySelectorAll('[data-buy]').forEach(c => c.onchange = () => { sim.st.trade[c.dataset.buy] = c.checked; sim.recalc(); sim.changed(); sfx.click(); budgetPanel(); });
   $('ln-b').onclick = () => { const r = sim.borrow(5000); if (!r.ok) toast(r.msg, 'bad'); else sfx.coin(); budgetPanel(); };
   $('ln-r').onclick = () => { const r = sim.repay(5000); if (!r.ok) toast(r.msg, 'bad'); budgetPanel(); };
+}
+function neighboursHtml() {
+  const tr = sim.trade, st = sim.st;
+  const rows = sim.neighbours.map(n => {
+    const on = tr.links[n.edge] >= 0;
+    let deal = n.desc;
+    if (on && n.role === 'power') deal = `Bought ${fmt(tr.pBuy)} · sold ${fmt(tr.pSell)} of ${fmt(tr.cap)} power. <label class="tg"><input type="checkbox" data-buy="p" ${st.trade.p ? 'checked' : ''}> Buy when short ($${TRADE.pBuy}/unit)</label>`;
+    if (on && n.role === 'water') deal = `Bought ${fmt(tr.wBuy)} · sold ${fmt(tr.wSell)} of ${fmt(tr.cap)} water. <label class="tg"><input type="checkbox" data-buy="w" ${st.trade.w ? 'checked' : ''}> Buy when short ($${TRADE.wBuy}/unit)</label>`;
+    return `<div class="nb${on ? ' on' : ''}"><span class="e">${n.icon}</span><div><b>${n.name}</b> <small>${n.what} · ${n.side} edge · ${on ? '<span class="ok">linked</span>' : 'not linked'}</small><div class="d">${deal}</div></div></div>`;
+  }).join('');
+  return `<h3>Neighbours</h3><p>Run a road from your town to a map edge to link the town beyond it. You may need to buy edge land first.</p>${rows}`;
 }
 function goalsPanel() {
   const st = sim.st;
@@ -470,7 +489,7 @@ function menuPanel() {
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town or challenge</button></div>
     ${sim.scen ? `<p style="margin-top:12px;font-size:13px">${sim.scen.icon} <b>${sim.scen.name}</b>: ${sim.scen.desc} ${st.scen.done === 'won' ? '✅ Completed in ' + yrs(st.scen.at) + '.' : st.scen.done === 'lost' ? '⏱️ Time ran out.' : ''}</p>` : ''}
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.7.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.8.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   if (sim.scen && sim.scen.dis && !st.scen.done) { $('mn-dis').disabled = true; $('mn-dis').title = 'Disasters are part of this challenge'; }
@@ -490,6 +509,7 @@ function helpPanel() {
     <p><b>2. Zones.</b> Drag rectangles of 🏠 Homes, 🏪 Shops and 🏭 Workshops. Buildings grow on their own when there is demand (the H S W bars).</p>
     <p><b>3. Power and water.</b> Place a turbine and a water tower touching a road. They flow along connected roads. Small houses grow without them, but nothing grows past level 1.</p>
     <p><b>4. Services.</b> Parks, schools, clinics, fire and police cover a circle. They raise land value and happiness, and land value lets buildings grow taller.</p>
+    <p><b>Neighbours.</b> A town waits past each map edge. Run a road from your town to an edge to link it: power and water towns cover your shortages and buy your spare, a market town sends shoppers, a mill town buys your goods. See them in 💰 Budget.</p>
     <p><b>Traffic.</b> Busy roads jam as buildings grow. Jammed roads stop buildings near them growing past level 3 and annoy residents. Upgrade with 🚦 Avenue (unlocks at Town) or add bus and metro coverage.</p>
     <p><b>Disasters.</b> Fires spread unless a fire station covers them: tap the red 🔥 alert to send crews. Floods hit the waterfront: sandbag when warned. Earthquakes break facilities: tap 🔧 to repair. The game drops to 1× when one hits. You can turn disasters off in ☰ Menu.</p>
     <p><b>5. Grow.</b> Milestones unlock buildings, taller levels and land plots to buy with 🗺️ Land. Keep an eye on the 💰 Budget.</p>
@@ -547,8 +567,9 @@ function updateHud(force) {
     const names = [['r', Z.R, '🏠 Homes'], ['c', Z.C, '🏪 Shops'], ['i', Z.I, '🏭 Workshops']];
     for (const [k, z, n] of names) if (sim.demand[k] > 0.25 && st.day > 20 && !emptyLots(z)) hints.push(`${n} are in demand: zone more`);
   }
+  if (st.milestone >= 2 && !(st.linked || []).some(Boolean) && hints.length < 2) hints.push(`<button class="hint" data-act="trade">🛣️ Neighbours trade with you: run a road to a map edge</button>`);
   if (st.plotAllow > 0) hints.push(`🗺️ ${st.plotAllow} land plot${st.plotAllow > 1 ? 's' : ''} ready to buy`);
-  const ah = al.slice(0, 3).map(a => a.startsWith('<button') ? a : `<div>${a}</div>`).join('') + hints.slice(0, 3 - Math.min(3, al.length)).map(a => `<div class="hint">${a}</div>`).join('');
+  const ah = al.slice(0, 3).map(a => a.startsWith('<button') ? a : `<div>${a}</div>`).join('') + hints.slice(0, 3 - Math.min(3, al.length)).map(a => a.startsWith('<button') ? a : `<div class="hint">${a}</div>`).join('');
   if (ah !== lastAlerts) { lastAlerts = ah; $('alerts').innerHTML = ah; }
   if (infoTile >= 0 && now % 1000 < 220) renderInfo();
 }
@@ -699,7 +720,7 @@ function init() {
   setupInput();
   addEventListener('pagehide', save);
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
-  window.__lt = { get sim() { return sim; }, get R() { return R; }, setSpeed, save, pickTool, setTool, fmt, get speed() { return speed; } };
+  window.__lt = { get sim() { return sim; }, get R() { return R; }, setSpeed, save, pickTool, setTool, fmt, get speed() { return speed; }, get tool() { return tool; } };
   requestAnimationFrame(loop);
 }
 init();

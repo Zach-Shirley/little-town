@@ -79,6 +79,18 @@ export function plotPrice(owned) { return Math.round(6000 * Math.pow(1.3, Math.m
 // Disasters: fires burn `burn` days and may spread; crews cost `crew` each; quake repairs cost `repair` of the build price.
 export const DISASTER = { burn: 18, spread: 0.06, maxFires: 20, crew: 150, repair: 0.3 };
 
+// Neighbour towns, one past each map edge (0 north, 1 east, 2 south, 3 west). A road from your network to that edge links them.
+// Utility neighbours cover a shortage (up to cap0 + capM per milestone, paid per unit used each month) and buy your spare units.
+export const TRADE = { pBuy: 1.6, wBuy: 1.3, pSell: 0.25, wSell: 0.2, cap0: 120, capM: 50, mkt: 0.12, ind: 0.12, indTax: 0.15 };
+export const NEIGHBOUR_ROLES = {
+  power:    { icon: '⚡', what: 'Power town', desc: 'Sells you power when you run short and buys your spare power.' },
+  water:    { icon: '💧', what: 'Water town', desc: 'Sells you water when you run short and buys your spare water.' },
+  market:   { icon: '🛍️', what: 'Market town', desc: 'Its shoppers drive over: more demand for shops.' },
+  industry: { icon: '⚙️', what: 'Mill town', desc: 'Buys your goods: more workshop demand and +15% workshop taxes.' },
+};
+export const NEIGHBOUR_NAMES = ['Ashford', 'Millbrook', 'Pinecrest', 'Harrow Bay', 'Elmstead', 'Stonebridge', 'Fernvale', 'Oakhurst', 'Redmoor', 'Willowby', 'Brackenridge', 'Larkfield'];
+export const EDGE_NAMES = ['north', 'east', 'south', 'west'];
+
 // Challenge scenarios: a goal milestone by a deadline, with a twist. Deadlines were checked with tools/mayor.mjs (SCEN=<id>).
 export const SCENARIOS = [
   { id: 'shoestring', icon: '🪙', name: 'Shoestring', desc: 'Start with only $3,000. Reach Large Town within 7 years.', money: 3000, goal: 3, years: 7 },
@@ -118,4 +130,7 @@ export const ACHIEVEMENTS = [
   { id: 'sandbag', name: 'High and Dry', desc: 'Sandbag the waterfront before a flood.' },
   { id: 'quake', name: 'Back on Its Feet', desc: 'Repair everything an earthquake broke.' },
   { id: 'challenge', name: 'Challenger', desc: 'Complete a challenge scenario.' },
+  { id: 'neighbour', name: 'Good Neighbours', desc: 'Link a road to a neighbouring town.' },
+  { id: 'crossroads', name: 'Crossroads', desc: 'Link all four neighbouring towns.' },
+  { id: 'exporter', name: 'Exporter', desc: 'Earn $500 in one month selling power and water.' },
 ];

@@ -161,3 +161,10 @@ canvas#map { position: fixed; inset: 0; width: 100%; height: 100%; display: bloc
 .scen button { text-align: left; background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; color: inherit; font: inherit; cursor: pointer; display: grid; gap: 3px; }
 .scen button:hover { border-color: var(--warn); background: rgba(255,200,90,.08); }
 .scen b { font-size: 14px; } .scen span { font-size: 12px; color: var(--dim); } .scen i { font-style: normal; font-size: 11px; color: var(--warn); }
+#alerts button.hint { background: rgba(28, 60, 48, .95); border-color: rgba(120, 230, 170, .5); animation: none; }
+.nb { display: flex; gap: 10px; align-items: flex-start; padding: 7px 9px; margin: 5px 0; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); }
+.nb.on { border-color: rgba(120, 230, 170, .45); background: rgba(40, 110, 75, .18); }
+.nb .e { font-size: 20px; line-height: 1.2; }
+.nb small { opacity: .75; } .nb .ok { color: var(--good); font-weight: 700; }
+.nb .d { font-size: 12px; opacity: .9; margin-top: 2px; }
+.nb .tg { display: flex; gap: 6px; align-items: center; margin-top: 4px; cursor: pointer; }

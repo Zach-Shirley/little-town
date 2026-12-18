@@ -1,7 +1,7 @@
 // Little Town simulation. Pure logic, no DOM: the game and the headless mayor both use it.
 import {
   MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, DAYS_PER_MONTH, T, K, Z, ZCAP, LEVEL_REQ, IND_REQ,
-  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, SCENARIOS, ACHIEVEMENTS, plotPrice, SAVE_VERSION, GAME_ID,
+  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, SCENARIOS, ACHIEVEMENTS, TRADE, NEIGHBOUR_ROLES, NEIGHBOUR_NAMES, EDGE_NAMES, plotPrice, SAVE_VERSION, GAME_ID,
 } from './data.js';
 
 const N = MAP_W * MAP_H;
@@ -82,7 +82,7 @@ export function newState(seed, name, scenId) {
     milestone: 0, plotAllow: 0, plots, hap: 60, imm: 150,
     blds: [], ach: {}, effects: [], pending: null, news: [], hist: [],
     stats: { firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0, crews: 0, repairs: 0, sandbags: 0, lost: 0 },
-    last: null, tutorial: 0, fires: [], flood: null, disasters: true,
+    last: null, tutorial: 0, fires: [], flood: null, disasters: true, trade: { p: true, w: true }, linked: [0, 0, 0, 0],
     tiles: { terrain: b64enc(m.terrain), kind: '', zone: '', lvl: '', burn: '', vari: '' },
   };
 }
@@ -121,6 +121,17 @@ export class Sim {
   }
 
   static create(seed, name, scenId) { return new Sim(newState(seed, name, scenId)); }
+  // Neighbour towns come from the seed alone, so old saves get the same ones and the game RNG is untouched.
+  get neighbours() {
+    if (this._nb) return this._nb;
+    let r = (this.st.seed ^ 0x2c1b3c6d) | 0; const rnd = () => { const o = rngStep(r); r = o[1]; return o[0]; };
+    const roles = ['power', 'water', 'market', 'industry'], names = NEIGHBOUR_NAMES.slice();
+    for (let i = roles.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [roles[i], roles[j]] = [roles[j], roles[i]]; }
+    this._nb = roles.map((role, e) => ({ edge: e, side: EDGE_NAMES[e], role, ...NEIGHBOUR_ROLES[role], name: names.splice(Math.floor(rnd() * names.length), 1)[0] }));
+    return this._nb;
+  }
+  tradeCap() { return TRADE.cap0 + TRADE.capM * this.st.milestone; }
+  linked(role) { const n = this.neighbours.find(x => x.role === role); return this.trade && this.trade.links[n.edge] >= 0; }
   get scen() { return this.st.scen ? SCENARIOS.find(x => x.id === this.st.scen.id) : null; }
   static fromJSON(obj) { return new Sim(migrate(obj)); }
   toJSON() {
@@ -362,6 +373,12 @@ export class Sim {
       }
       nc++;
     }
+    // neighbour links: a road tile on a map edge joins that edge's town to its road network
+    const links = [-1, -1, -1, -1], linkAt = [-1, -1, -1, -1];
+    for (let k = 0; k < MAP_W; k++) {
+      const e = [k, (k + 1) * MAP_W - 1, (MAP_H - 1) * MAP_W + k, k * MAP_W];
+      for (let s = 0; s < 4; s++) if (links[s] < 0 && kind[e[s]] === K.ROAD) { links[s] = comp[e[s]]; linkAt[s] = e[s]; }
+    }
     // road access: zones reach a road within 2 tiles; buildings must touch one
     acc.fill(-1); this.accRoad.fill(-1);
     const offs = [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -393,6 +410,15 @@ export class Sim {
       if (d.power) { const p = d.power * (storm && b.t === 'wind' ? 0.5 : 1); pS[c] += p; totPS += p; if (b.t === 'coal') coal = true; }
       if (d.water) { wS[c] += d.water; totWS += d.water; }
     });
+    // a link counts only when the edge road reaches lived-in or worked land
+    const alive = new Uint8Array(nc); for (const i of this.zoneList) if (lvl[i] > 0 && acc[i] >= 0) alive[acc[i]] = 1;
+    for (let e = 0; e < 4; e++) if (links[e] >= 0 && !alive[links[e]]) links[e] = -1;
+    // utility neighbours: offer up to cap units on the linked network when buying is on
+    const cap = this.tradeCap(), nb = this.neighbours, tbuy = st.trade || { p: true, w: true };
+    const uLink = u => links[nb.find(x => x.role === u).edge];
+    const lp = uLink('power'), lw = uLink('water');
+    const impP = lp >= 0 && tbuy.p ? cap : 0, impW = lw >= 0 && tbuy.w ? cap : 0;
+    if (impP) pS[lp] += impP; if (impW) wS[lw] += impW;
     const pD = new Float64Array(nc), wD = new Float64Array(nc);
     pow.fill(0); wat.fill(0);
     let totPD = 0, totWD = 0, outP = 0, outW = 0, served = 0;
@@ -426,6 +452,13 @@ export class Sim {
       const wd = (z === Z.R ? L * 1.2 : z === Z.C ? L : L * 2) * wm;
       consume(i, acc[i], pd, wd, L === 1 ? 0.15 : 1);
     }
+    const used = (S, D, c, imp) => c < 0 ? [0, 0] : [Math.max(0, Math.min(imp, D[c] - (S[c] - imp))), Math.min(cap, Math.max(0, S[c] - imp - D[c]))];
+    const [pBuy, pSell] = used(pS, pD, lp, impP), [wBuy, wSell] = used(wS, wD, lw, impW);
+    const prevLinks = this.trade ? this.trade.links : null;
+    this.trade = { links, linkAt, cap, pBuy, pSell, wBuy, wSell, impP, impW };
+    totPS += impP; totWS += impW;
+    if (!st.linked) st.linked = [0, 0, 0, 0];
+    for (let e = 0; e < 4; e++) if (links[e] >= 0 && !st.linked[e]) { if (prevLinks) this.newLink(e); else st.linked[e] = 1; }
     this.util = { pS: totPS, pD: totPD, wS: totWS, wD: totWD, outP, outW, smallOut, outWeighted, served, coal, comps: nc };
 
     // coverage
@@ -497,6 +530,12 @@ export class Sim {
     for (const c of COV) rCov[c] = pop > 0 ? rCov[c] / pop : 0;
     this.tot = { pop, jc, ji, rTiles, rCov, resPol: pop > 0 ? resPol / pop : 0, resTr: pop > 0 ? resTr / pop : 0 };
   }
+  newLink(e) {
+    const st = this.st; st.linked = st.linked || [0, 0, 0, 0]; st.linked[e] = 1;
+    const n = this.neighbours[e];
+    this.log(`🛣️ Road link to ${n.name} (${n.what.toLowerCase()}, ${n.side})! ${n.desc}`, 'good', this.trade.linkAt[e]);
+    this.unlockAch('neighbour'); if (st.linked.every(Boolean)) this.unlockAch('crossroads');
+  }
   effect(type) { return this.st.effects.find(e => e.type === type && e.until > this.st.day); }
   landmarks() { let hap = 0, cdem = 0, idem = 0, tax = 0; for (const b of this.st.blds) { const d = BUILDINGS[b.t]; hap += d.hap || 0; cdem += d.cdem || 0; idem += d.idem || 0; tax += d.taxBoost || 0; } return { hap, cdem, idem, tax }; }
 
@@ -509,8 +548,9 @@ export class Sim {
     const attract = (GROW.attract0 + GROW.attractM * this.st.milestone) * Math.pow(Math.max(0.2, this.st.hap) / 60, 2);
     this.attract = attract;
     this.demand.r = clamp(dem(J * 2 + attract, pop, 40) + Math.min(0, this.st.hap - 50) / 200 - taxAdj(tax.r), -1, 1);
-    this.demand.c = clamp(dem(pop * 0.2 + 6, jc, 10) + tour + fest + lm.cdem - taxAdj(tax.c), -1, 1);
-    this.demand.i = clamp(dem(pop * 0.3 + 10, ji, 10) + inv + lm.idem - taxAdj(tax.i), -1, 1);
+    const mkt = this.linked('market') ? TRADE.mkt : 0, ind = this.linked('industry') ? TRADE.ind : 0;
+    this.demand.c = clamp(dem(pop * 0.2 + 6, jc, 10) + tour + fest + lm.cdem + mkt - taxAdj(tax.c), -1, 1);
+    this.demand.i = clamp(dem(pop * 0.3 + 10, ji, 10) + inv + lm.idem + ind - taxAdj(tax.i), -1, 1);
     this.unemp = W > 0 ? Math.max(0, (W - J) / W) : 0;
   }
   happinessTarget() {
@@ -736,13 +776,16 @@ export class Sim {
     const W = t.pop * 0.5, J = t.jc + t.ji; const fill = J > 0 ? Math.min(1, W / J) : 0;
     const incR = t.pop * st.tax.r / 100 * INC.r * mult;
     const incC = t.jc * fill * st.tax.c / 100 * INC.c * mult;
-    const incI = t.ji * fill * st.tax.i / 100 * INC.i * mult;
+    const tr = this.trade, ind = this.linked('industry');
+    const incI = t.ji * fill * st.tax.i / 100 * INC.i * mult * (ind ? 1 + TRADE.indTax : 1);
+    const tradeIn = tr.pSell * TRADE.pSell + tr.wSell * TRADE.wSell, tradeOut = tr.pBuy * TRADE.pBuy + tr.wBuy * TRADE.wBuy;
+    if (tradeIn >= 500) this.unlockAch('exporter');
     let upkeep = 0; for (const b of st.blds) upkeep += BUILDINGS[b.t].upkeep;
     let roads = 0, roadCost = 0; for (let i = 0; i < N; i++) if (this.kind[i] === K.ROAD) { roads++; roadCost += this.rlv[i] ? ROAD_UPKEEP * 2.4 : ROAD_UPKEEP; }
     const interest = st.loan * 0.006;
-    const net = incR + incC + incI - upkeep - roadCost - interest;
+    const net = incR + incC + incI + tradeIn - tradeOut - upkeep - roadCost - interest;
     st.money += net;
-    st.last = { incR, incC, incI, upkeep, roads: roadCost, interest, net, roadTiles: roads };
+    st.last = { incR, incC, incI, tradeIn, tradeOut, upkeep, roads: roadCost, interest, net, roadTiles: roads };
     if (roads >= 500) this.unlockAch('roads');
     // effects expire
     for (const e of st.effects) if (e.until <= st.day && !e.done) {
@@ -892,5 +935,6 @@ export function migrate(obj) {
   obj.tax = Object.assign({ r: 9, c: 9, i: 9 }, obj.tax || {});
   if (obj.loan == null) obj.loan = 0;
   if (obj.imm == null) obj.imm = 150;
+  if (!obj.trade) obj.trade = { p: true, w: true };
   return obj;
 }

@@ -423,6 +423,7 @@ export class Renderer {
     this.view = { tx0, tx1, ty0, ty1 };
     this.drawNight(ctx);
     this.drawPlotBorders(ctx);
+    this.drawNeighbours(ctx);
     if (this.overlay) this.drawOverlay(ctx);
     this.drawDisasters(ctx, dt, speed);
     this.drawLife(ctx, dt, speed);
@@ -516,6 +517,30 @@ export class Renderer {
         ctx.beginPath(); ctx.roundRect(mx - w / 2, my - fs * 0.9, w, fs * 1.8, fs * 0.5); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.fillText(label, mx, my + 1);
       }
+    }
+  }
+  // Neighbour towns: a sign where a road links one, a faint name at the edge middle until then.
+  drawNeighbours(ctx) {
+    const s = this.sim, tr = s.trade; if (!tr) return;
+    const fs = 13 / Math.max(0.55, this.cam.z);
+    ctx.font = `700 ${fs}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+    const arrows = ['↑', '→', '↓', '←'];
+    for (const n of s.neighbours) {
+      const e = n.edge, at = tr.linkAt[e], on = tr.links[e] >= 0;
+      let tx, ty;
+      if (on) { tx = at % MAP_W; ty = (at / MAP_W) | 0; } else { tx = e === 1 ? MAP_W - 1 : e === 3 ? 0 : MAP_W / 2; ty = e === 2 ? MAP_H - 1 : e === 0 ? 0 : MAP_H / 2; }
+      const label = `${n.icon} ${n.name} ${arrows[e]}`;
+      const w = ctx.measureText(label).width + fs, h = fs * 1.7;
+      let x = tx * TILE + TILE / 2, y = ty * TILE + TILE / 2;
+      // keep the sign inside the map, just off the road end
+      x = Math.max(w / 2 + 4, Math.min(MAP_W * TILE - w / 2 - 4, x + (e === 1 ? -w / 2 - TILE * 0.7 : e === 3 ? w / 2 + TILE * 0.7 : 0)));
+      y = Math.max(h / 2 + 4, Math.min(MAP_H * TILE - h / 2 - 4, y + (e === 0 ? h / 2 + TILE * 0.7 : e === 2 ? -h / 2 - TILE * 0.7 : 0)));
+      ctx.globalAlpha = on ? 1 : 0.55;
+      ctx.fillStyle = on ? 'rgba(30,110,70,0.92)' : 'rgba(20,26,36,0.7)';
+      ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, fs * 0.45); ctx.fill();
+      if (on) { ctx.strokeStyle = 'rgba(160,240,190,0.9)'; ctx.lineWidth = Math.max(1, 1.5 / this.cam.z); ctx.stroke(); }
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(label, x, y + 1);
+      ctx.globalAlpha = 1;
     }
   }
   drawOverlay(ctx) {
