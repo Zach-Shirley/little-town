@@ -362,6 +362,18 @@ export class Renderer {
       g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(px + 20, py + 18, S - 40, S - 44);
       return;
     }
+    if (b.t === 'train') { // platform and two tracks along the bottom; the station house sits above
+      g.fillStyle = '#b9b2a4'; g.fillRect(px + 1, py + S - 22, S - 2, 6);
+      for (const ty of [py + S - 14, py + S - 6]) {
+        g.fillStyle = '#7a6250'; for (let xx = px + 2; xx < px + S - 2; xx += 5) g.fillRect(xx, ty - 3, 3, 7);
+        g.fillStyle = '#9aa3ad'; g.fillRect(px + 1, ty - 2, S - 2, 1.5); g.fillRect(px + 1, ty + 2, S - 2, 1.5);
+      }
+      this.box(g, px + 8, py + 6, S - 16, S - 32, 12, shade(roof, -0.22), roof, { flat: false, windows: 'rgba(80,110,150,0.55)' });
+      const cx = px + S / 2, cy = py + 6 - 12 + (S - 32) / 2;
+      g.fillStyle = 'rgba(255,255,255,0.85)'; g.beginPath(); g.arc(cx, cy, 10, 0, 7); g.fill();
+      g.font = '14px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(d.icon, cx, cy + 1);
+      return;
+    }
     this.box(g, px + inset, py + inset + 2, S - inset * 2, S - inset * 2 - 2, tall, shade(roof, -0.22), roof, { flat: true, windows: d.cat === 'service' ? 'rgba(80,110,150,0.55)' : null });
     if (b.t === 'coal') { g.fillStyle = '#5a5a5a'; g.fillRect(px + S - 18, py + 2 - tall - 10, 8, 22); g.fillRect(px + S - 30, py + 4 - tall - 6, 7, 16); }
     if (b.t === 'tower') { g.fillStyle = '#7fb8e6'; g.beginPath(); g.arc(px + 16, py + 6 - tall, 9, 0, 7); g.fill(); }

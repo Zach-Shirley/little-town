@@ -46,6 +46,7 @@ export const BUILDINGS = {
   highschool:{ name: 'High School', cat: 'service', size: 2, cost: 6000, upkeep: 110, cov: 'edu', r: 14, m: 3, icon: '🎓', color: '#e8a93c', desc: 'Wide education coverage.' },
   hospital: { name: 'Hospital', cat: 'service', size: 2, cost: 6500, upkeep: 120, cov: 'health', r: 14, m: 3, icon: '🏥', color: '#f7f7f7', desc: 'Wide health coverage.' },
   bus:      { name: 'Bus Depot', cat: 'service', size: 1, cost: 3000, upkeep: 60, cov: 'transit', r: 11, m: 3, icon: '🚌', color: '#3fae9f', desc: 'Transit coverage. Raises land value and cuts traffic pollution.' },
+  train:    { name: 'Train Station', cat: 'service', size: 2, cost: 12000, upkeep: 150, cov: 'transit', r: 12, m: 4, icon: '🚉', color: '#9a6a4e', desc: 'Transit coverage. On a road linked to a neighbour town, trains bring commuters to fill empty jobs.', train: true },
   solar:    { name: 'Solar Farm', cat: 'power', size: 2, cost: 6000, upkeep: 60, power: 350, m: 4, icon: '☀️', color: '#2b3e66', desc: 'Clean, strong power.' },
   treatment:{ name: 'Water Works', cat: 'water', size: 2, cost: 8000, upkeep: 120, water: 900, m: 4, icon: '🌊', color: '#3a7cb8', desc: 'A big water plant. Works anywhere.' },
   library:  { name: 'Library', cat: 'service', size: 1, cost: 3500, upkeep: 50, cov: 'edu', r: 10, m: 4, icon: '📚', color: '#a8744f', desc: 'Education coverage and a little happiness.', hap: 1 },
@@ -78,6 +79,10 @@ export function plotPrice(owned) { return Math.round(6000 * Math.pow(1.3, Math.m
 
 // Disasters: fires burn `burn` days and may spread; crews cost `crew` each; quake repairs cost `repair` of the build price.
 export const DISASTER = { burn: 18, spread: 0.06, maxFires: 20, crew: 150, repair: 0.3 };
+
+// Transit: riders are covered residents x ride, each paying fare a month. A linked Train Station brings up to
+// commute0 + commuteL per linked town commuters (per station, at most 2 stations count) to fill empty jobs.
+export const TRANSIT = { ride: 0.35, fare: 0.25, commute0: 250, commuteL: 120, maxStations: 2 };
 
 // Neighbour towns, one past each map edge (0 north, 1 east, 2 south, 3 west). A road from your network to that edge links them.
 // Utility neighbours cover a shortage (up to cap0 + capM per milestone, paid per unit used each month) and buy your spare units.
@@ -133,5 +138,6 @@ export const ACHIEVEMENTS = [
   { id: 'challenge', name: 'Challenger', desc: 'Complete a challenge scenario.' },
   { id: 'neighbour', name: 'Good Neighbours', desc: 'Link a road to a neighbouring town.' },
   { id: 'crossroads', name: 'Crossroads', desc: 'Link all four neighbouring towns.' },
+  { id: 'commuters', name: 'All Aboard', desc: 'Bring 500 commuters by train in one month.' },
   { id: 'exporter', name: 'Exporter', desc: 'Earn $500 in one month selling power and water.' },
 ];

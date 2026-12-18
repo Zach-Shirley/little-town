@@ -1,7 +1,7 @@
 // Little Town simulation. Pure logic, no DOM: the game and the headless mayor both use it.
 import {
   MAP_W, MAP_H, PLOT, PLOTS_X, PLOTS_Y, DAYS_PER_MONTH, T, K, Z, ZCAP, LEVEL_REQ, IND_REQ,
-  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, SCENARIOS, ACHIEVEMENTS, TRADE, NEIGHBOUR_ROLES, NEIGHBOUR_NAMES, EDGE_NAMES, plotPrice, SAVE_VERSION, GAME_ID,
+  COST, ROAD_UPKEEP, INC, GROW, TRAFFIC, AVENUE_M, COV, BUILDINGS, MILESTONES, DISASTER, SCENARIOS, ACHIEVEMENTS, TRANSIT, TRADE, NEIGHBOUR_ROLES, NEIGHBOUR_NAMES, EDGE_NAMES, plotPrice, SAVE_VERSION, GAME_ID,
 } from './data.js';
 
 const N = MAP_W * MAP_H;
@@ -130,6 +130,7 @@ export class Sim {
     this._nb = roles.map((role, e) => ({ edge: e, side: EDGE_NAMES[e], role, ...NEIGHBOUR_ROLES[role], name: names.splice(Math.floor(rnd() * names.length), 1)[0] }));
     return this._nb;
   }
+  commuterCap() { const tr = this.trade; if (!tr || !tr.stations) return 0; const L = tr.links.filter(l => l >= 0).length; return Math.min(tr.stations, TRANSIT.maxStations) * (TRANSIT.commute0 + TRANSIT.commuteL * L); }
   linkCount() { return (this.st.linked || []).filter(Boolean).length; }
   tradeCap() { return TRADE.cap0 + TRADE.capM * this.st.milestone; }
   linked(role) { const n = this.neighbours.find(x => x.role === role); return this.trade && this.trade.links[n.edge] >= 0; }
@@ -456,7 +457,8 @@ export class Sim {
     const used = (S, D, c, imp) => c < 0 ? [0, 0] : [Math.max(0, Math.min(imp, D[c] - (S[c] - imp))), Math.min(cap, Math.max(0, S[c] - imp - D[c]))];
     const [pBuy, pSell] = used(pS, pD, lp, impP), [wBuy, wSell] = used(wS, wD, lw, impW);
     const prevLinks = this.trade ? this.trade.links : null;
-    this.trade = { links, linkAt, cap, pBuy, pSell, wBuy, wSell, impP, impW };
+    let stations = 0; st.blds.forEach((b, n) => { if (BUILDINGS[b.t].train && !b.broken && bAcc[n] >= 0 && links.includes(bAcc[n])) stations++; });
+    this.trade = { links, linkAt, cap, pBuy, pSell, wBuy, wSell, impP, impW, stations };
     totPS += impP; totWS += impW;
     if (!st.linked) st.linked = [0, 0, 0, 0];
     for (let e = 0; e < 4; e++) if (links[e] >= 0 && !st.linked[e]) { if (prevLinks) this.newLink(e); else st.linked[e] = 1; }
@@ -774,7 +776,11 @@ export class Sim {
     st.imm = Math.min(st.imm + rate, rate * 3);
     // budget
     const lm = this.landmarks(); const mult = 1 + lm.tax;
-    const W = t.pop * 0.5, J = t.jc + t.ji; const fill = J > 0 ? Math.min(1, W / J) : 0;
+    const W = t.pop * 0.5, J = t.jc + t.ji;
+    const comm = Math.round(Math.min(Math.max(0, J - W), this.commuterCap()));
+    const fill = J > 0 ? Math.min(1, (W + comm) / J) : 0;
+    const riders = Math.round(t.pop * t.rCov.transit * TRANSIT.ride), fares = riders * TRANSIT.fare;
+    if (comm >= 500) this.unlockAch('commuters');
     const incR = t.pop * st.tax.r / 100 * INC.r * mult;
     const incC = t.jc * fill * st.tax.c / 100 * INC.c * mult;
     const tr = this.trade, ind = this.linked('industry');
@@ -784,9 +790,9 @@ export class Sim {
     let upkeep = 0; for (const b of st.blds) upkeep += BUILDINGS[b.t].upkeep;
     let roads = 0, roadCost = 0; for (let i = 0; i < N; i++) if (this.kind[i] === K.ROAD) { roads++; roadCost += this.rlv[i] ? ROAD_UPKEEP * 2.4 : ROAD_UPKEEP; }
     const interest = st.loan * 0.006;
-    const net = incR + incC + incI + tradeIn - tradeOut - upkeep - roadCost - interest;
+    const net = incR + incC + incI + fares + tradeIn - tradeOut - upkeep - roadCost - interest;
     st.money += net;
-    st.last = { incR, incC, incI, tradeIn, tradeOut, upkeep, roads: roadCost, interest, net, roadTiles: roads };
+    st.last = { incR, incC, incI, fares, riders, comm, tradeIn, tradeOut, upkeep, roads: roadCost, interest, net, roadTiles: roads };
     if (roads >= 500) this.unlockAch('roads');
     // effects expire
     for (const e of st.effects) if (e.until <= st.day && !e.done) {

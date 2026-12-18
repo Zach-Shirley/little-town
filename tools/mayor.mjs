@@ -147,6 +147,9 @@ export class Mayor {
       const jam = []; for (let i = 0; i < MAP_W * MAP_H; i++) if (s.kind[i] === K.ROAD && !s.rlv[i] && s.cong[i] > 1.1) jam.push([i % MAP_W, (i / MAP_W) | 0]);
       if (jam.length) { const c = s.buildRoads(jam, true, 1); if (c.cost < st.money - 2000) s.buildRoads(jam, false, 1); }
     }
+    // transit: a train station once a neighbour is linked (a second from Large City)
+    const trains = st.blds.filter(b => b.t === 'train').length;
+    if (s.unlocked('train') && s.trade.links.some(l => l >= 0) && trains < (st.milestone >= 6 ? 2 : 1) && st.money > BUILDINGS.train.cost * 2) { if (this.place('train', (x, y) => s.lv[s.idx(x, y)])) s.recalc(); }
     // landmarks
     for (const t of ['stadium', 'airport', 'monument', 'cityhall']) if (s.unlocked(t) && !st.blds.some(b => b.t === t) && st.money > BUILDINGS[t].cost * 1.5) this.place(t, (x, y) => s.lv[s.idx(x, y)]);
     // tax: keep the books healthy
@@ -174,7 +177,7 @@ export function run(seed = 7, years = 120, quiet = false) {
     s.msgs.length = 0;
     if (!quiet && mo % 24 === 23) {
       const u = s.util;
-      console.log(`y${String(Math.floor(s.st.day / 360)).padStart(3)} pop ${String(s.tot.pop).padStart(6)} $${String(Math.round(s.st.money)).padStart(8)} net ${String(Math.round(s.st.last.net)).padStart(6)} hap ${s.st.hap.toFixed(0)} m${s.st.milestone} plots ${s.st.plots.reduce((a, b) => a + b, 0)} dem ${s.demand.r.toFixed(2)}/${s.demand.c.toFixed(2)}/${s.demand.i.toFixed(2)} unemp ${(s.unemp * 100).toFixed(0)}% jams ${s.jams}/${s.roadCount} av ${s.rlv.reduce((a, b) => a + b, 0)} trHap ${(s.hapParts.traffic || 0).toFixed(1)} pw ${u.pS | 0}/${u.pD | 0} wt ${u.wS | 0}/${u.wD | 0} out ${u.outP}/${u.outW} links ${s.trade.links.map(l => l >= 0 ? 1 : 0).join("")} trade +${Math.round(s.st.last.tradeIn || 0)}/-${Math.round(s.st.last.tradeOut || 0)}`);
+      console.log(`y${String(Math.floor(s.st.day / 360)).padStart(3)} pop ${String(s.tot.pop).padStart(6)} $${String(Math.round(s.st.money)).padStart(8)} net ${String(Math.round(s.st.last.net)).padStart(6)} hap ${s.st.hap.toFixed(0)} m${s.st.milestone} plots ${s.st.plots.reduce((a, b) => a + b, 0)} dem ${s.demand.r.toFixed(2)}/${s.demand.c.toFixed(2)}/${s.demand.i.toFixed(2)} unemp ${(s.unemp * 100).toFixed(0)}% jams ${s.jams}/${s.roadCount} av ${s.rlv.reduce((a, b) => a + b, 0)} trHap ${(s.hapParts.traffic || 0).toFixed(1)} pw ${u.pS | 0}/${u.pD | 0} wt ${u.wS | 0}/${u.wD | 0} out ${u.outP}/${u.outW} links ${s.trade.links.map(l => l >= 0 ? 1 : 0).join("")} trade +${Math.round(s.st.last.tradeIn || 0)}/-${Math.round(s.st.last.tradeOut || 0)} fares ${Math.round(s.st.last.fares || 0)} comm ${s.st.last.comm || 0}`);
     }
     if (s.st.milestone >= MILESTONES.length - 1 && rows.length === 0) rows.push(mo);
   }
