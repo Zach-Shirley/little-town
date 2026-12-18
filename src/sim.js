@@ -290,7 +290,7 @@ export class Sim {
       if (this.terrain[i] === T.FOREST) this.terrain[i] = T.GRASS;
       this.kind[i] = dx === 0 && dy === 0 ? K.BLD : K.PART; this.zone[i] = 0; this.lvl[i] = 0;
     }
-    this.st.blds.push({ t: type, x, y });
+    this.st.blds.push({ t: type, x, y, at: this.st.day, paid: c.cost });
     this.st.money -= c.cost;
     this.rebuildBidx();
     if (type === 'stadium') this.unlockAch('stadium');
@@ -318,14 +318,16 @@ export class Sim {
       if (k === K.ROAD || k === K.ZONE) { this.kind[i] = K.EMPTY; this.zone[i] = 0; this.lvl[i] = 0; this.burn[i] = 0; this.rlv[i] = 0; }
       else if (k === K.EMPTY && this.terrain[i] === T.FOREST) this.terrain[i] = T.GRASS;
     }
+    let refund = 0;
     for (const n2 of remove) {
       const b = this.st.blds[n2], s = BUILDINGS[b.t].size;
+      if (b.paid && b.at != null && this.st.day - b.at < 30) refund += b.paid; // a change of mind within the month costs nothing
       for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) { const i = this.idx(b.x + dx, b.y + dy); this.kind[i] = K.EMPTY; }
       this.st.blds.splice(n2, 1);
     }
     this.rebuildBidx();
-    this.st.money -= cost; this.changed();
-    return { ok: true, cost, n };
+    this.st.money += refund - cost; this.changed();
+    return { ok: true, cost, n, refund };
   }
   plotBuyable(p) {
     const st = this.st; if (st.plots[p]) return { ok: false, msg: 'Already yours.' };

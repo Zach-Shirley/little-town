@@ -16,7 +16,7 @@ function shade(hex, f) { // f<0 darker, f>0 lighter
 }
 const GRASS = ['#8fcf6e', '#8ccc6b', '#91d170', '#8dcd6c'];
 // ground by season: winter snow, spring fresh, summer, autumn gold
-const GRASS_S = [['#e4ebef', '#dde6eb', '#e8eef1', '#d9e3e8'], ['#93d573', '#90d270', '#96d775', '#8fd36f'], GRASS, ['#acc56c', '#a6c168', '#b1c971', '#a2bd64']];
+const GRASS_S = [['#e3eaee', '#e0e8ec', '#e5ecef', '#dee6ea'], ['#93d573', '#90d270', '#96d775', '#8fd36f'], GRASS, ['#acc56c', '#a6c168', '#b1c971', '#a2bd64']];
 const LAWN_S = ['#dfe8ec', '#a3dc89', '#9fd685', '#b3cd7c'], PARK_S = ['#d5e2e6', '#82d06e', '#7cc96a', '#9cc264'];
 const ROOF_R = ['#d4604a', '#b8553f', '#5d6f8a', '#8a5a44', '#c97b3c', '#6b8f5e'];
 const WALL_R = ['#f4ead8', '#efe2cc', '#e9eef2', '#f6dfc9', '#e8e0d0'];

@@ -82,7 +82,7 @@ function setTool(t) {
   tool = t; R.preview = null; R.landMode = t.id === 'land';
   document.querySelectorAll('.tool').forEach(b => {
     const tb = TOOLS.find(x => x.id === b.dataset.tool);
-    const on = b.dataset.tool === t.id || (t.id === 'bld' && tb.tray === BUILDINGS[t.type].cat) || (tb.tray && trayOpen === tb.tray);
+    const on = (b.dataset.tool === t.id && !(t.id === 'inspect' && trayOpen && trayOpen !== 'view')) || (t.id === 'bld' && tb.tray === BUILDINGS[t.type].cat) || (tb.tray && trayOpen === tb.tray);
     b.classList.toggle('on', !!on);
   });
   if (t.id === 'bld') { const d = BUILDINGS[t.type]; if (d.cov && !overlay) R.overlay = d.cov; }
@@ -265,7 +265,7 @@ function commit(d) {
   }
   if (tool.id === 'road' || tool.id === 'avenue') { r = sim.buildRoads(sim.roadPath(d.start.x, d.start.y, d.cur.x, d.cur.y).filter(([x, y]) => sim.inb(x, y)), false, tool.id === 'avenue' ? 1 : 0); if (r.ok) sfx.road(); }
   else if (tool.z) { r = sim.zoneRect(sim.rectTiles(d.start.x, d.start.y, d.cur.x, d.cur.y), tool.z); if (r.ok) sfx.zone(); }
-  else if (tool.id === 'bulldoze') { r = sim.bulldozeTiles(sim.rectTiles(d.start.x, d.start.y, d.cur.x, d.cur.y)); if (r.ok) sfx.bulldoze(); }
+  else if (tool.id === 'bulldoze') { r = sim.bulldozeTiles(sim.rectTiles(d.start.x, d.start.y, d.cur.x, d.cur.y)); if (r.ok) { sfx.bulldoze(); if (r.refund) toast(`↩️ Refunded ${money(r.refund)}: built this month.`, 'good', 2500, 'refund'); } }
   else if (tool.id === 'bld') {
     r = sim.placeBuilding(tool.type, d.cur.x, d.cur.y);
     if (r.ok) { sfx.build(); sim.recalc(); const n = sim.st.blds.length - 1; if (sim.bAcc[n] < 0) toast(`${BUILDINGS[tool.type].name} needs to touch a road to work.`, 'bad', 3000, 'noroad'); }
@@ -379,7 +379,7 @@ function renderInfo() {
   $('i-x').onclick = hideInfo;
   if ($('i-crew')) $('i-crew').onclick = () => { respond('fire'); };
   if ($('i-fix')) $('i-fix').onclick = () => { const b = sim.st.blds[sim.bidx[i]]; const c = sim.repairCost(b); if (sim.st.money >= c) { sim.st.money -= c; b.broken = false; sim.st.stats.repairs++; sim.changed(); if (!sim.broken().length && sim.st.quaked) { sim.unlockAch('quake'); sim.st.quaked = false; } sfx.build(); R.forceRefresh = true; renderInfo(); } };
-  if ($('i-del')) $('i-del').onclick = () => { sim.bulldozeTiles([[x, y]]); sfx.bulldoze(); hideInfo(); R.forceRefresh = true; };
+  if ($('i-del')) $('i-del').onclick = () => { const r = sim.bulldozeTiles([[x, y]]); sfx.bulldoze(); if (r.refund) toast(`↩️ Refunded ${money(r.refund)}: built this month.`, 'good', 2500, 'refund'); hideInfo(); R.forceRefresh = true; };
   R.hover = { x, y, size: 1 };
   if (k === K.BLD || k === K.PART) { const b = sim.st.blds[sim.bidx[i]], d = BUILDINGS[b.t]; R.hover = { x: b.x, y: b.y, size: d.size }; R.preview = d.r ? { radius: d.r, cx: b.x + d.size / 2, cy: b.y + d.size / 2 } : null; }
   else R.preview = null;
@@ -528,7 +528,7 @@ function menuPanel() {
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town or challenge</button></div>
     ${sim.scen ? `<p style="margin-top:12px;font-size:13px">${sim.scen.icon} <b>${sim.scen.name}</b>: ${sim.scen.desc} ${st.scen.done === 'won' ? '✅ Completed in ' + yrs(st.scen.at) + '.' : st.scen.done === 'lost' ? '⏱️ Time ran out.' : ''}</p>` : ''}
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.14.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.15.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   if (sim.scen && sim.scen.dis && !st.scen.done) { $('mn-dis').disabled = true; $('mn-dis').title = 'Disasters are part of this challenge'; }
@@ -594,7 +594,7 @@ function updateHud(force) {
   const brk = sim.broken(); if (brk.length) al.push(`<button data-act="fix">🔧 ${brk.length} damaged · Repair ${money(brk.reduce((a, b) => a + sim.repairCost(b), 0))}</button>`);
   const pl = powerLoan();
   if (pl) al.push(`<button data-act="loan">⚡💸 Short of power and money · Borrow ${money(pl.amt)} for ${pl.n > 1 ? pl.n + ' 🌬️ Wind Turbines' : 'a 🌬️ Wind Turbine'}</button>`);
-  if (u.outP > 0) al.push(`⚡ ${u.outP} building${u.outP > 1 ? 's' : ''} without power`);
+  if (u.outP > 0) { const need = Math.max(0, Math.ceil(u.pD - u.pS)), tw = Math.ceil((need + 5) / BUILDINGS.wind.power); al.push(`⚡ ${u.outP} building${u.outP > 1 ? 's' : ''} without power${need > 0 ? ` · short ${fmt(need)} power${tw <= 4 ? ` (about ${tw} 🌬️ turbine${tw > 1 ? 's' : ''})` : ': build a bigger power plant'}` : ''}`); }
   if (u.outW > 0) al.push(`💧 ${u.outW} building${u.outW > 1 ? 's' : ''} without water`);
   if (st.money < 0) al.push('💸 You are in debt. Raise taxes or cut costs.');
   if ((sim.jams || 0) >= 3) al.push(`🚗 ${sim.jams} road tiles jammed. Upgrade to 🚦 Avenues.`);
