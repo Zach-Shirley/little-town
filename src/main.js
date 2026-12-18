@@ -4,7 +4,7 @@ import { Renderer, TILE } from './render.js';
 import { sfx, setMuted, isMuted, unlockAudio } from './audio.js';
 import {
   SAVE_KEY, SETTINGS_KEY, DAY_MS_1X, DAYS_PER_MONTH, MONTHS, MAP_W, MAP_H, PLOT, PLOTS_X, K, Z, T, ZNAME, ZCAP,
-  BUILDINGS, BUILDING_ORDER, MILESTONES, ACHIEVEMENTS, COV, SCENARIOS, TRADE, plotPrice,
+  BUILDINGS, BUILDING_ORDER, MILESTONES, ACHIEVEMENTS, COV, SCENARIOS, TRADE, INC, plotPrice,
 } from './data.js';
 
 const $ = id => document.getElementById(id);
@@ -322,6 +322,31 @@ function landNudge() {
   if (free > 60 || emptyLots) return '';
   return `<button data-act="land">🗺️ Your land is nearly full (${free} free tiles) · Buy one of ${st.plotAllow} plot${st.plotAllow > 1 ? 's' : ''} to keep growing</button>`;
 }
+// few newcomers: say which lever fits. A lower home tax draws people but costs money (the simulated mayor grows slower
+// with it when cash is tight), so it is suggested only with cash to spare; otherwise new jobs are the cheap lever.
+function taxHint() {
+  const st = sim.st, u = sim.util, tr = st.tax.r;
+  if (sim.tot.pop < 80 || st.day < 60 || sim.demand.r >= 0.25 || sim.unemp > 0.1 || u.outP > 0 || u.outW > 0 || st.money < 0) return '';
+  if (tr > 5 && st.money >= 8000 && st.last && st.last.net > 0) {
+    const per = perHomeTax();
+    return `<button class="hint" data-act="tax">🏠 Few people want to move in. With cash to spare, lower the home tax (now ${tr}%) to draw more. Each 1% costs about ${money(per)}/mo</button>`;
+  }
+  if (sim.demand.c > 0.15 || sim.demand.i > 0.15) return `🏠 Few people want to move in. New jobs draw them: zone ${sim.demand.c >= sim.demand.i ? '🏪 Shops' : '🏭 Workshops'}`;
+  return '';
+}
+// what 1% of home tax brings in each month, from today's population (same formula as the monthly budget)
+const perHomeTax = () => Math.max(1, Math.round(sim.tot.pop / 100 * INC.r * (1 + sim.landmarks().tax)));
+// the free spot touching a road nearest the middle of the screen, for a building of type t
+function spotFor(t) {
+  const d = BUILDINGS[t], sz = d.size, cx = R.cam.x / TILE, cy = R.cam.y / TILE; let best = null, bd = 1e9;
+  for (let y = 0; y <= MAP_H - sz; y++) for (let x = 0; x <= MAP_W - sz; x++) {
+    const dd = (x + sz / 2 - cx) ** 2 + (y + sz / 2 - cy) ** 2; if (dd >= bd || !sim.canPlace(t, x, y).ok) continue;
+    let road = false;
+    for (let dy = -1; dy <= sz && !road; dy++) for (let dx = -1; dx <= sz; dx++) { if ((dx < 0 || dx >= sz) && (dy < 0 || dy >= sz)) continue; const xx = x + dx, yy = y + dy; if (sim.inb(xx, yy) && sim.kind[sim.idx(xx, yy)] === K.ROAD) { road = true; break; } }
+    if (road) { best = [x, y]; bd = dd; }
+  }
+  return best;
+}
 let noRoadAt = 0;
 function powerLoan() {
   const st = sim.st, u = sim.util, w = BUILDINGS.wind;
@@ -340,7 +365,8 @@ function respond(kind) {
     toast(`Borrowed ${money(r.amount)}. Place ${pl.n > 1 ? pl.n + ' 🌬️ Wind Turbines' : 'the 🌬️ Wind Turbine'} touching a road; repay the loan in 💰 Budget when you can.`, 'good', 4500);
     lastAlerts = ''; return;
   }
-  if (kind === 'power') { const need = Math.ceil(sim.util.pD - sim.util.pS), t = plantFor(need); if (t) { setTool({ id: 'bld', type: t }); toast(`Place the ${BUILDINGS[t].icon} ${BUILDINGS[t].name} touching a road.`, 'info', 3000); } return; }
+  if (kind === 'power') { const need = Math.ceil(sim.util.pD - sim.util.pS), t = plantFor(need); if (t) { setTool({ id: 'bld', type: t }); const at = spotFor(t); if (at) { R.cam.x = (at[0] + BUILDINGS[t].size / 2) * TILE; R.cam.y = (at[1] + BUILDINGS[t].size / 2) * TILE; R.clampCam(); R.hover = { x: at[0], y: at[1], size: BUILDINGS[t].size }; } toast(`Place the ${BUILDINGS[t].icon} ${BUILDINGS[t].name} touching a road${at ? ': here is a free spot' : ''}.`, 'info', 3500); } return; }
+  if (kind === 'tax') { openPanel('budget'); return; }
   if (kind === 'land') { if (trayOpen) closeTray(); setTool({ id: 'land' }); toast('Tap a plot next to your town to buy it.', 'info', 3000); return; }
   if (kind === 'noroad') {
     const list = sim.st.blds.filter((b, n) => sim.bAcc[n] < 0); if (!list.length) return;
@@ -463,6 +489,7 @@ function budgetPanel() {
   modal(`<h2>💰 Budget <button class="x" id="m-x">×</button></h2>
     <p>Higher taxes bring in more money but slow growth and lower happiness. 9% is neutral.</p>
     ${slider('r', '🏠 Homes')}${slider('c', '🏪 Shops')}${slider('i', '🏭 Workshops')}
+    <p class="dim" id="tx-note"></p>
     <h3>Last month</h3>
     ${l ? `<table class="tbl">
       <tr><td>Home taxes</td><td>${money(l.incR)}</td></tr><tr><td>Shop taxes</td><td>${money(l.incC)}</td></tr><tr><td>Workshop taxes</td><td>${money(l.incI)}</td></tr>
@@ -476,7 +503,9 @@ function budgetPanel() {
     <p>Owed: <b>${money(st.loan)}</b> of ${money(sim.maxLoan())} limit. Interest is 0.6% a month.</p>
     <div class="btns"><button class="btn" id="ln-b">Borrow $5,000</button><button class="btn" id="ln-r" ${st.loan ? '' : 'disabled'}>Repay $5,000</button></div>`);
   $('m-x').onclick = closeModal;
-  document.querySelectorAll('[data-tax]').forEach(inp => inp.oninput = () => { sim.setTax(inp.dataset.tax, +inp.value); $('tx-' + inp.dataset.tax).textContent = inp.value + '%'; });
+  const note = () => { const d = sim.demand.r, tr = st.tax.r; $('tx-note').textContent = `🏠 Home demand ${d >= 0.5 ? 'is strong' : d >= 0.25 ? 'is fair' : d > 0 ? 'is weak' : 'is gone'}${d < 0.25 && tr > 5 ? `: a lower home tax draws more people in` : ''}.${sim.tot.pop ? ` Each 1% of home tax brings in about ${money(perHomeTax())}/mo.` : ''}`; };
+  note();
+  document.querySelectorAll('[data-tax]').forEach(inp => inp.oninput = () => { sim.setTax(inp.dataset.tax, +inp.value); $('tx-' + inp.dataset.tax).textContent = inp.value + '%'; note(); });
   document.querySelectorAll('[data-buy]').forEach(c => c.onchange = () => { sim.st.trade[c.dataset.buy] = c.checked; sim.recalc(); sim.changed(); sfx.click(); budgetPanel(); });
   $('ln-b').onclick = () => { const r = sim.borrow(5000); if (!r.ok) toast(r.msg, 'bad'); else sfx.coin(); budgetPanel(); };
   $('ln-r').onclick = () => { const r = sim.repay(5000); if (!r.ok) toast(r.msg, 'bad'); budgetPanel(); };
@@ -556,7 +585,7 @@ function menuPanel() {
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town or challenge</button></div>
     ${sim.scen ? `<p style="margin-top:12px;font-size:13px">${sim.scen.icon} <b>${sim.scen.name}</b>: ${sim.scen.desc} ${st.scen.done === 'won' ? '✅ Completed in ' + yrs(st.scen.at) + '.' : st.scen.done === 'lost' ? '⏱️ Time ran out.' : ''}</p>` : ''}
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.18.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.19.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   if (sim.scen && sim.scen.dis && !st.scen.done) { $('mn-dis').disabled = true; $('mn-dis').title = 'Disasters are part of this challenge'; }
@@ -634,6 +663,7 @@ function updateHud(force) {
   if ((sim.jams || 0) >= 3) al.push(`🚗 ${sim.jams} road tiles jammed. Upgrade to 🚦 Avenues.`);
   if (t.pop > 200 && sim.unemp > 0.15) al.push(`💼 ${Math.round(sim.unemp * 100)}% unemployed. Zone shops or workshops.`);
   const hints = [];
+  const th = taxHint(); if (th) hints.push(th);
   if (!al.length && u.smallOut >= 6 && (st.tutorial || st.day > 90)) {
     const lackP = u.pS < u.pD + 1, lackW = u.wS < u.wD + 1;
     hints.push(`🏠 ${u.smallOut} small buildings need ${lackP && !lackW ? '⚡ power' : lackW && !lackP ? '💧 water' : '⚡ and 💧'} to grow${!lackP && !lackW ? ' (connect them by road)' : ''}`);
@@ -641,7 +671,7 @@ function updateHud(force) {
   if (!al.length) {
     const emptyLots = z => sim.zoneList.some(i => sim.zone[i] === z && sim.lvl[i] === 0 && sim.acc[i] >= 0 && !sim.burn[i]);
     const names = [['r', Z.R, '🏠 Homes'], ['c', Z.C, '🏪 Shops'], ['i', Z.I, '🏭 Workshops']];
-    for (const [k, z, n] of names) if (sim.demand[k] > 0.25 && st.day > 20 && !emptyLots(z)) hints.push(`${n} are in demand: zone more`);
+    for (const [k, z, n] of names) if (sim.demand[k] > 0.25 && st.day > 20 && !emptyLots(z) && !(th && th.includes(n))) hints.push(`${n} are in demand: zone more`);
   }
   if (st.milestone >= 2 && !(st.linked || []).some(Boolean) && hints.length < 2) hints.push(`<button class="hint" data-act="trade">🛣️ Neighbours trade with you: run a road to a map edge</button>`);
   if (st.plotAllow > 0 && !land) hints.push(`<button class="hint" data-act="land">🗺️ ${st.plotAllow} land plot${st.plotAllow > 1 ? 's' : ''} ready to buy</button>`);
