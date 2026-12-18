@@ -121,13 +121,13 @@ export class Mayor {
     if (u.wS < u.wD * 1.2 + 8) {
       for (const t of ['treatment', 'pump', 'tower']) if (s.unlocked(t) && st.money > BUILDINGS[t].cost + 300 && this.place(t, (x, y) => -s.lv[s.idx(x, y)])) break;
     }
-    if (saving) { this.developPlots(); return; }
     // zoning on demand
     const free = z => s.zoneList.filter(i => s.zone[i] === z && s.lvl[i] === 0 && s.acc[i] >= 0 && !s.burn[i]).length;
     const dm = s.demand;
     if (dm.r > 0.02 && free(Z.R) < 12) this.zoneSome(Z.R, 16);
     if (dm.c > 0.02 && free(Z.C) < 6) this.zoneSome(Z.C, 8);
     if (dm.i > 0.02 && free(Z.I) < 8) this.zoneSome(Z.I, 12);
+    if (saving) return; // zoning is cheap and keeps the town growing; everything else waits for the plot
     // services where homes lack coverage
     const svc = [['park', 'plaza'], ['school', 'highschool', 'university'], ['clinic', 'hospital'], ['fire', 'firehq'], ['police', 'policehq'], ['bus', 'metro']];
     const covOf = { park: 'park', school: 'edu', clinic: 'health', fire: 'fire', police: 'police', bus: 'transit' };

@@ -362,16 +362,28 @@ export class Renderer {
       g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(px + 20, py + 18, S - 40, S - 44);
       return;
     }
-    if (b.t === 'train') { // platform and two tracks along the bottom; the station house sits above
-      g.fillStyle = '#b9b2a4'; g.fillRect(px + 1, py + S - 22, S - 2, 6);
-      for (const ty of [py + S - 14, py + S - 6]) {
-        g.fillStyle = '#7a6250'; for (let xx = px + 2; xx < px + S - 2; xx += 5) g.fillRect(xx, ty - 3, 3, 7);
-        g.fillStyle = '#9aa3ad'; g.fillRect(px + 1, ty - 2, S - 2, 1.5); g.fillRect(px + 1, ty + 2, S - 2, 1.5);
+    if (b.t === 'train') { // brick station house with a canopy, platform, two tracks and a train waiting
+      g.fillStyle = '#cfc6b4'; g.fillRect(px + 1, py + 1, S - 2, S - 2); // forecourt paving
+      g.fillStyle = '#b9b2a4'; g.fillRect(px + 1, py + S - 25, S - 2, 7); // platform
+      g.fillStyle = '#f2d24b'; g.fillRect(px + 1, py + S - 19, S - 2, 1.5); // safety line
+      for (const ty of [py + S - 13, py + S - 5]) {
+        g.fillStyle = '#6e5644'; for (let xx = px + 1; xx < px + S - 1; xx += 4) g.fillRect(xx, ty - 3, 2.5, 7);
+        g.fillStyle = '#aab3bd'; g.fillRect(px, ty - 2, S, 1.5); g.fillRect(px, ty + 2, S, 1.5);
       }
-      this.box(g, px + 8, py + 6, S - 16, S - 32, 12, shade(roof, -0.22), roof, { flat: false, windows: 'rgba(80,110,150,0.55)' });
-      const cx = px + S / 2, cy = py + 6 - 12 + (S - 32) / 2;
-      g.fillStyle = 'rgba(255,255,255,0.85)'; g.beginPath(); g.arc(cx, cy, 10, 0, 7); g.fill();
-      g.font = '14px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(d.icon, cx, cy + 1);
+      // train on the front track: red engine and cream cars
+      g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(px + 6, py + S - 15, S - 10, 8);
+      g.fillStyle = '#c8392e'; g.beginPath(); g.roundRect(px + S - 22, py + S - 17, 19, 8, [1, 4, 4, 1]); g.fill();
+      g.fillStyle = '#f1e7cf'; g.fillRect(px + 4, py + S - 17, 17, 8); g.fillRect(px + 23, py + S - 17, 16, 8);
+      g.fillStyle = '#2d4a6b'; for (let xx = px + 6; xx < px + S - 26; xx += 4) g.fillRect(xx, py + S - 15.5, 2.5, 2.5);
+      g.fillStyle = '#ffe9a0'; g.fillRect(px + S - 5, py + S - 15, 1.5, 4);
+      if (this.sink) this.sink.push(px + 6, py + S - 15.5, S - 32, 2.5);
+      // station house: brick walls, slate roof, clock
+      this.box(g, px + 7, py + 5, S - 14, S - 34, 16, '#9a5a3e', '#5b6470', { flat: false, windows: 'rgba(255,236,170,0.6)' });
+      g.fillStyle = '#e9e2d0'; g.fillRect(px + 4, py + S - 29, S - 8, 4); // canopy over the platform edge
+      g.fillStyle = '#7a8088'; for (let xx = px + 8; xx < px + S - 6; xx += 12) g.fillRect(xx, py + S - 26, 1.5, 4);
+      const cx = px + S / 2, cy = py + 5 - 16 + (S - 34) / 2 + 2;
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, cy, 6, 0, 7); g.fill(); g.strokeStyle = '#333'; g.lineWidth = 1; g.stroke();
+      g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx, cy - 4); g.moveTo(cx, cy); g.lineTo(cx + 3, cy); g.stroke();
       return;
     }
     this.box(g, px + inset, py + inset + 2, S - inset * 2, S - inset * 2 - 2, tall, shade(roof, -0.22), roof, { flat: true, windows: d.cat === 'service' ? 'rgba(80,110,150,0.55)' : null });
