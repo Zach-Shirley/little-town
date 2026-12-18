@@ -82,10 +82,36 @@ export class Mayor {
     }
     return best;
   }
+  buyLand(force) {
+    const s = this.s, st = s.st;
+
+    if (st.plotAllow > 0) {
+      const freeLand = this.freeTiles().length;
+      const price = plotPrice(st.plots.reduce((a, b) => a + b, 0));
+      if (force || st.money > price + 2000 && (freeLand < 60 || (TRADE && (st.linked || []).some(l => !l)))) {
+        // TRADE=1 (or a scenario that needs links): prefer plots on a map edge whose town is not linked yet
+        const edgesOf = p => { const px = p % PLOTS_X, py = Math.floor(p / PLOTS_X), e = []; if (py === 0) e.push(0); if (px === PLOTS_X - 1) e.push(1); if (py === PLOTS_X - 1) e.push(2); if (px === 0) e.push(3); return e; };
+        const held = new Set(); for (let q = 0; q < 16; q++) if (st.plots[q]) edgesOf(q).forEach(e => held.add(e));
+        const want = p => !TRADE ? 0 : edgesOf(p).some(e => !(st.linked || [])[e] && !held.has(e)) ? 2 : 0;
+        const opts = []; for (let p = 0; p < 16; p++) if (s.plotBuyable(p).ok) opts.push(p);
+        opts.sort((a, b) => want(b) - want(a) || a - b);
+        if (TRADE && !opts.some(want) && opts.length) { // step toward the south edge through the middle row
+          const mid = opts.find(p => Math.floor(p / PLOTS_X) === 2); if (mid != null) opts.unshift(mid);
+        }
+        if (opts.length) s.buyPlot(opts[0]);
+      }
+    }
+  }
   month() {
     const s = this.s, st = s.st;
     if (st.pending) s.resolvePending(st.money > st.pending.cost * 4);
     this.developPlots();
+    // TRADE: save up for an edge plot whose town is not linked yet, before other spending (utilities still go first)
+    let saving = false;
+    if (TRADE && st.plotAllow > 0 && (st.linked || []).some(l => !l)) {
+      const price = plotPrice(st.plots.reduce((a, b) => a + b, 0));
+      if (st.money > price + 800) this.buyLand(true); else saving = st.day > 360;
+    }
     const u = s.util;
     // utilities
     if (u.pS < u.pD * 1.2 + 8) {
@@ -95,6 +121,7 @@ export class Mayor {
     if (u.wS < u.wD * 1.2 + 8) {
       for (const t of ['treatment', 'pump', 'tower']) if (s.unlocked(t) && st.money > BUILDINGS[t].cost + 300 && this.place(t, (x, y) => -s.lv[s.idx(x, y)])) break;
     }
+    if (saving) { this.developPlots(); return; }
     // zoning on demand
     const free = z => s.zoneList.filter(i => s.zone[i] === z && s.lvl[i] === 0 && s.acc[i] >= 0 && !s.burn[i]).length;
     const dm = s.demand;
@@ -114,13 +141,7 @@ export class Mayor {
       if (this.place(t, (x, y) => -((x - c[0]) ** 2 + (y - c[1]) ** 2), -rr * rr)) { s.recalc(); }
     }
     // land
-    if (st.plotAllow > 0) {
-      const freeLand = this.freeTiles().length;
-      const price = plotPrice(st.plots.reduce((a, b) => a + b, 0));
-      if (st.money > price + 2000 && freeLand < 60) {
-        for (let p = 0; p < 16; p++) if (s.plotBuyable(p).ok) { s.buyPlot(p); break; }
-      }
-    }
+    this.buyLand(false);
     // traffic: widen jammed roads into avenues
     if (s.avenueUnlocked() && st.money > 3000) {
       const jam = []; for (let i = 0; i < MAP_W * MAP_H; i++) if (s.kind[i] === K.ROAD && !s.rlv[i] && s.cong[i] > 1.1) jam.push([i % MAP_W, (i / MAP_W) | 0]);
@@ -137,6 +158,7 @@ export class Mayor {
 // TUNE='{"GROW":{"every":20},"MILESTONES":{"7":{"pop":20000}}}' patches data objects for experiments
 if (process.env.TUNE) { const t = JSON.parse(process.env.TUNE); for (const [k, v] of Object.entries(t)) for (const [kk, vv] of Object.entries(v)) { if (typeof vv === 'object' && vv) Object.assign(DATA[k][kk], vv); else DATA[k][kk] = vv; } }
 const RESPOND = process.env.RESPOND !== '0';
+const TRADE = process.env.TRADE === '1' || !!(DATA.SCENARIOS.find(x => x.id === process.env.SCEN) || {}).links;
 export function run(seed = 7, years = 120, quiet = false) {
   const s = Sim.create(seed, undefined, process.env.SCEN);
   const m = new Mayor(s);

@@ -8,7 +8,7 @@ A compact city-building sim for the browser. Lay roads, zone homes, shops and wo
 - Parks, schools, clinics, fire and police cover circles that raise land value and happiness. Land value lets buildings grow taller.
 - Ten milestones unlock buildings, taller levels and land plots to buy. Taxes, upkeep and an optional loan make up the budget.
 - Storms, festivals, heat waves, flu seasons and tourists keep things lively.
-- Four challenge scenarios (Shoestring, Boomtown, Green Valley, Stormy Shores): reach a milestone before the deadline, with your best times kept.
+- Five challenge scenarios (Shoestring, Boomtown, Green Valley, Crossroads, Stormy Shores): reach a milestone before the deadline, with your best times kept.
 - Disasters need a response: fires spread until a station covers them or you send crews, floods hit river and lake shores unless you sandbag, and earthquakes knock out facilities until you repair them. They can be turned off in the menu.
 - Four neighbouring towns wait past the map edges. Run a road to an edge to link one: power and water towns cover shortages and buy your spare, a market town brings shoppers, a mill town buys your goods.
 - Traffic and avenue upgrades, a day and night cycle with lit windows and streetlights, and several looks per building level (row houses, roof gardens, glass towers, silos, solar roofs), mixed woodland and four kinds of park.

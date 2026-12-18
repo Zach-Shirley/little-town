@@ -489,7 +489,7 @@ function menuPanel() {
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town or challenge</button></div>
     ${sim.scen ? `<p style="margin-top:12px;font-size:13px">${sim.scen.icon} <b>${sim.scen.name}</b>: ${sim.scen.desc} ${st.scen.done === 'won' ? '✅ Completed in ' + yrs(st.scen.at) + '.' : st.scen.done === 'lost' ? '⏱️ Time ran out.' : ''}</p>` : ''}
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.8.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.9.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   if (sim.scen && sim.scen.dis && !st.scen.done) { $('mn-dis').disabled = true; $('mn-dis').title = 'Disasters are part of this challenge'; }
@@ -542,7 +542,7 @@ function updateHud(force) {
   const sc = sim.scen;
   if (sc && !st.scen.done) {
     const left = sc.years * 360 - st.day, gp = MILESTONES[sc.goal].pop;
-    $('goal-text').textContent = `${sc.icon} ${MILESTONES[sc.goal].name} · ${fmt(t.pop)}/${fmt(gp)} · ${Math.floor(left / 360)}y ${Math.floor(left % 360 / 30)}m left`;
+    $('goal-text').textContent = `${sc.icon} ${MILESTONES[sc.goal].name} · ${fmt(t.pop)}/${fmt(gp)}${sc.links ? ` · 🛣️ ${sim.linkCount()}/${sc.links}` : ''} · ${Math.floor(left / 360)}y ${Math.floor(left % 360 / 30)}m left`;
     $('goal-fill').style.width = Math.min(100, t.pop / gp * 100) + '%';
   } else if (next) { const prev = MILESTONES[st.milestone].pop; $('goal-text').textContent = `Next: ${next.name} · ${fmt(t.pop)}/${fmt(next.pop)}`; $('goal-fill').style.width = Math.min(100, Math.max(0, (t.pop - prev) / (next.pop - prev) * 100)) + '%'; }
   else { $('goal-text').textContent = `${MILESTONES[st.milestone].name} · ${fmt(t.pop)} people`; $('goal-fill').style.width = '100%'; }
@@ -679,7 +679,7 @@ function scenarioResult() {
     html = `<h2>🏁 ${sc.name} complete!</h2><p>${sim.st.name} reached <b>${MILESTONES[sc.goal].name}</b> in <b>${yrs(r.at)}</b>, with ${yrs(sc.years * 360 - r.at)} to spare.${record ? (prev ? ' A new best!' : '') : ` Your best is ${yrs(prev)}.`}</p>`;
     sfx.milestone();
   } else {
-    html = `<h2>⏱️ Time is up</h2><p>${sim.st.name} needed ${MILESTONES[sc.goal].name} (${fmt(MILESTONES[sc.goal].pop)} people) within ${sc.years} years and has ${fmt(sim.tot.pop)}. You can keep building, or try again.</p>`;
+    html = `<h2>⏱️ Time is up</h2><p>${sim.st.name} needed ${MILESTONES[sc.goal].name} (${fmt(MILESTONES[sc.goal].pop)} people)${sc.links ? ` and ${sc.links} neighbour links` : ''} within ${sc.years} years and has ${fmt(sim.tot.pop)}${sc.links ? ` and ${sim.linkCount()} link${sim.linkCount() === 1 ? '' : 's'}` : ''}. You can keep building, or try again.</p>`;
   }
   modal(html + `<div class="btns"><button class="btn pri" id="sr-k">Keep building</button><button class="btn" id="sr-n">New town or challenge</button></div>`);
   $('sr-k').onclick = closeModal; $('sr-n').onclick = scenarioPicker;

@@ -79,7 +79,7 @@ export function newState(seed, name, scenId) {
   return {
     v: SAVE_VERSION, id: GAME_ID, seed, rng: m.rng ^ 0x5bd1e995, name: name || 'Little Town',
     day: 0, money: sc && sc.money ? sc.money : 15000, scen: sc ? { id: sc.id, done: null, at: 0 } : null, tax: { r: 9, c: 9, i: 9 }, loan: 0,
-    milestone: 0, plotAllow: 0, plots, hap: 60, imm: 150,
+    milestone: 0, plotAllow: sc && sc.plots ? sc.plots : 0, plots, hap: 60, imm: 150,
     blds: [], ach: {}, effects: [], pending: null, news: [], hist: [],
     stats: { firesOut: 0, roadsBuilt: 0, festivals: 0, storms: 0, peakPop: 0, crews: 0, repairs: 0, sandbags: 0, lost: 0 },
     last: null, tutorial: 0, fires: [], flood: null, disasters: true, trade: { p: true, w: true }, linked: [0, 0, 0, 0],
@@ -130,6 +130,7 @@ export class Sim {
     this._nb = roles.map((role, e) => ({ edge: e, side: EDGE_NAMES[e], role, ...NEIGHBOUR_ROLES[role], name: names.splice(Math.floor(rnd() * names.length), 1)[0] }));
     return this._nb;
   }
+  linkCount() { return (this.st.linked || []).filter(Boolean).length; }
   tradeCap() { return TRADE.cap0 + TRADE.capM * this.st.milestone; }
   linked(role) { const n = this.neighbours.find(x => x.role === role); return this.trade && this.trade.links[n.edge] >= 0; }
   get scen() { return this.st.scen ? SCENARIOS.find(x => x.id === this.st.scen.id) : null; }
@@ -883,7 +884,7 @@ export class Sim {
 
   checkScenario() {
     const st = this.st, sc = this.scen; if (!sc || st.scen.done) return;
-    if (st.milestone >= sc.goal) {
+    if (st.milestone >= sc.goal && this.linkCount() >= (sc.links || 0)) {
       st.scen.done = 'won'; st.scen.at = st.day; this.unlockAch('challenge');
       this.msgs.push({ text: `🏁 Challenge complete: ${sc.name}!`, kind: 'scen', at: -1 });
     } else if (st.day >= sc.years * 360) {
