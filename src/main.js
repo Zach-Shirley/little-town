@@ -192,7 +192,7 @@ function setupInput() {
   addEventListener('resize', () => { R.resize(); topH(); });
   addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') return;
-    if (!$('modal').hidden) { if (e.key === 'Escape' && !sim.st.pending) closeModal(); return; }
+    if (!$('modal').hidden) { if (e.key === 'Escape' && !blocking()) closeModal(); return; }
     const k = e.key.toLowerCase();
     if (k === ' ') { e.preventDefault(); setSpeed(speed === 0 ? (prevSpeed || 1) : 0); return; }
     if (k === '1' || k === '2' || k === '3') { setSpeed(+k); return; }
@@ -366,6 +366,7 @@ function respond(kind) {
     lastAlerts = ''; return;
   }
   if (kind === 'power') { const need = Math.ceil(sim.util.pD - sim.util.pS), t = plantFor(need); if (t) { setTool({ id: 'bld', type: t }); const at = spotFor(t); if (at) { R.cam.x = (at[0] + BUILDINGS[t].size / 2) * TILE; R.cam.y = (at[1] + BUILDINGS[t].size / 2) * TILE; R.clampCam(); R.hover = { x: at[0], y: at[1], size: BUILDINGS[t].size }; } toast(`Place the ${BUILDINGS[t].icon} ${BUILDINGS[t].name} touching a road${at ? ': here is a free spot' : ''}.`, 'info', 3500); } return; }
+  if (kind === 'fest-y' || kind === 'fest-n') { if (sim.st.pending && sim.st.pending.type === 'festival') { sim.resolvePending(kind === 'fest-y'); if (kind === 'fest-y') sfx.coin(); } lastAlerts = ''; drainMsgs(); return; }
   if (kind === 'tax') { openPanel('budget'); return; }
   if (kind === 'land') { if (trayOpen) closeTray(); setTool({ id: 'land' }); toast('Tap a plot next to your town to buy it.', 'info', 3000); return; }
   if (kind === 'noroad') {
@@ -473,7 +474,7 @@ function closeModal() {
   $('modal').hidden = true;
   if (modalPrevSpeed !== null) { const s = modalPrevSpeed; modalPrevSpeed = null; setSpeed(s, true); }
 }
-$('modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal' && !sim.st.pending) closeModal(); });
+$('modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal' && !blocking()) closeModal(); });
 
 // ---------- panels ----------
 function openPanel(name) {
@@ -585,7 +586,7 @@ function menuPanel() {
   modal(`<h2>☰ ${st.name} <button class="x" id="m-x">×</button></h2>
     <div class="btns"><button class="btn pri" id="mn-res">Resume</button><button class="btn" id="mn-stats">📈 Stats</button><button class="btn" id="mn-help">❓ How to play</button><button class="btn" id="mn-ren">✏️ Rename town</button><button class="btn" id="mn-dn">${settings.dayNight !== false ? '🌙 Day/night: on' : '☀️ Day/night: off'}</button><button class="btn" id="mn-dis">${st.disasters !== false ? '🔥 Disasters: on' : '🕊️ Disasters: off'}</button><button class="btn" id="mn-new">🆕 New town or challenge</button></div>
     ${sim.scen ? `<p style="margin-top:12px;font-size:13px">${sim.scen.icon} <b>${sim.scen.name}</b>: ${sim.scen.desc} ${st.scen.done === 'won' ? '✅ Completed in ' + yrs(st.scen.at) + '.' : st.scen.done === 'lost' ? '⏱️ Time ran out.' : ''}</p>` : ''}
-    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.19.</p>`);
+    <p style="margin-top:14px;font-size:12px;color:var(--dim)">Saves automatically in this browser. Year ${sim.date.y}, ${fmt(sim.tot.pop)} people. Little Town v1.20.</p>`);
   $('m-x').onclick = closeModal; $('mn-res').onclick = closeModal;
   $('mn-dn').onclick = () => { settings.dayNight = settings.dayNight === false; saveSettings(); $('mn-dn').textContent = settings.dayNight ? '🌙 Day/night: on' : '☀️ Day/night: off'; };
   if (sim.scen && sim.scen.dis && !st.scen.done) { $('mn-dis').disabled = true; $('mn-dis').title = 'Disasters are part of this challenge'; }
@@ -648,6 +649,7 @@ function updateHud(force) {
   if (st.fires.length) al.push(`<button data-act="fire">🔥 ${st.fires.length} on fire · 🚒 Send crews ${money(sim.crewCost())}</button>`);
   const noRoad = st.blds.filter((b, n) => sim.bAcc[n] < 0).length;
   if (noRoad) al.push(`<button data-act="noroad">🚧 ${noRoad} building${noRoad > 1 ? 's' : ''} not touching a road: ${noRoad > 1 ? 'they do' : 'it does'} nothing · Show</button>`);
+  const fest = festivalAsk(); if (fest) al.push(fest);
   const land = landNudge(); if (land) al.push(land);
   const brk = sim.broken(); if (brk.length) al.push(`<button data-act="fix">🔧 ${brk.length} damaged · Repair ${money(brk.reduce((a, b) => a + sim.repairCost(b), 0))}</button>`);
   const pl = powerLoan();
@@ -675,7 +677,7 @@ function updateHud(force) {
   }
   if (st.milestone >= 2 && !(st.linked || []).some(Boolean) && hints.length < 2) hints.push(`<button class="hint" data-act="trade">🛣️ Neighbours trade with you: run a road to a map edge</button>`);
   if (st.plotAllow > 0 && !land) hints.push(`<button class="hint" data-act="land">🗺️ ${st.plotAllow} land plot${st.plotAllow > 1 ? 's' : ''} ready to buy</button>`);
-  const ah = al.slice(0, 3).map(a => a.startsWith('<button') ? a : `<div>${a}</div>`).join('') + hints.slice(0, 3 - Math.min(3, al.length)).map(a => a.startsWith('<button') ? a : `<div class="hint">${a}</div>`).join('');
+  const ah = al.slice(0, 3).map(a => a.startsWith('<button') || a.startsWith('<div') ? a : `<div>${a}</div>`).join('') + hints.slice(0, 3 - Math.min(3, al.length)).map(a => a.startsWith('<button') ? a : `<div class="hint">${a}</div>`).join('');
   if (ah !== lastAlerts) { lastAlerts = ah; $('alerts').innerHTML = ah; }
   if (infoTile >= 0 && now % 1000 < 220) renderInfo();
 }
@@ -721,7 +723,16 @@ function drainMsgs() {
     queueToast(m.text, m.kind, 4200);
     if (m.kind === 'bad') sfx.alert();
   }
-  if (sim.st.pending && $('modal').hidden) showPending();
+  if (blocking() && $('modal').hidden) showPending();
+}
+// a flood warning needs an answer now (the game waits); a festival request waits in the alerts while the town carries on
+function blocking() { const p = sim.st.pending; return !!p && p.type !== 'festival'; }
+function festivalAsk() {
+  const p = sim.st.pending; if (!p || p.type !== 'festival') return '';
+  if (p.seen == null) p.seen = sim.st.day;
+  if (sim.st.day - p.seen > 30) { sim.resolvePending(false); drainMsgs(); return ''; } // left unanswered for a month: called off
+  const can = sim.st.money >= p.cost;
+  return `<div class="ask">🎪 The townsfolk want a festival: happier people and busier shops for two months.<span><button class="hint" data-act="fest-y" ${can ? '' : 'disabled'}>Fund it (${money(p.cost)})</button><button class="hint" data-act="fest-n">Not this year</button></span></div>`;
 }
 function showPending() {
   const p = sim.st.pending;
@@ -734,13 +745,13 @@ function showPending() {
 let lastMonth = -1, lastSave = performance.now();
 function loop(now) {
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
-  if (speed > 0 && !sim.st.pending) {
+  if (speed > 0 && !blocking()) {
     acc += dt * 1000 * speed;
     let n = 0;
     while (acc >= DAY_MS_1X && n < 6) { sim.tick(); acc -= DAY_MS_1X; n++; }
     if (n >= 6) acc = 0;
   }
-  if (sim.msgs.length || (sim.st.pending && $('modal').hidden)) drainMsgs();
+  if (sim.msgs.length || (blocking() && $('modal').hidden)) drainMsgs();
   pumpToasts(now);
   const mo = Math.floor(sim.st.day / DAYS_PER_MONTH);
   if (mo !== lastMonth) { lastMonth = mo; refreshTutorial(); if (sim.st.last && sim.st.last.net > 0 && sim.st.day > 0) sfx.coin(); }
